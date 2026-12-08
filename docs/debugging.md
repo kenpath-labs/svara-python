@@ -39,7 +39,7 @@ The first failing row is the problem. It costs one ten-character synthesis.
 | First audio is 350 ms instead of 200 ms | a new connection per request | reuse one client (it keeps connections 120 s); call `warm_up()` at start-up |
 | HTTP works, WebSocket fails to connect | a proxy that blocks `Upgrade` | eager streaming and the LiveKit plugin's default mode need WebSockets; `mode="http"` is the fallback |
 | `CERTIFICATE_VERIFY_FAILED` on the WebSocket only | the OS trust store lacks a root that `certifi` has | `pip install certifi`; the SDK uses it for the socket when present |
-| `CERTIFICATE_VERIFY_FAILED` against a server with a private CA | the CA is in no public bundle | point `SSL_CERT_FILE` at a PEM bundle that holds it; HTTP and the WebSocket both use it |
+| `CERTIFICATE_VERIFY_FAILED` against a server with a private CA | the CA is in no public bundle | pass `ca_file="/path/ca.pem"` to `AsyncSvara` or `svara.livekit.TTS`; it is added to the public roots for HTTP and the WebSocket |
 
 ## Reading the numbers
 

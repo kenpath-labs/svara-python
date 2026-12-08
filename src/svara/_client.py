@@ -184,19 +184,24 @@ def _build_ssl_context() -> ssl.SSLContext:
     ``websockets`` (OS trust store). On a host whose OS store carries an expired
     root, that split shows up as HTTP synthesis working while the WebSocket
     fails with an opaque CERTIFICATE_VERIFY_FAILED.
-
-    SSL_CERT_FILE wins when it is set, as it does for httpx (trust_env), so a
-    private CA (a self-hosted gateway) is trusted on the WebSocket path too.
     """
-    cert_file = os.environ.get("SSL_CERT_FILE")
-    if cert_file:
-        return ssl.create_default_context(cafile=cert_file)
     try:
         import certifi
 
         return ssl.create_default_context(cafile=certifi.where())
     except Exception:
         return ssl.create_default_context()
+
+
+def _ca_file_ssl_context(ca_file: str) -> ssl.SSLContext:
+    """The default trust (certifi, else the OS store) plus one extra CA file.
+
+    Adds to the public roots rather than replacing them, so a private CA can be
+    trusted without building a combined bundle.
+    """
+    ctx = _build_ssl_context()
+    ctx.load_verify_locations(cafile=ca_file)
+    return ctx
 
 
 def default_ssl_context() -> ssl.SSLContext:
@@ -2365,13 +2370,18 @@ class AsyncSvara(_ClientBase):
         http_client: Optional[httpx.AsyncClient] = None,
         ssl_context: Optional[ssl.SSLContext] = None,
         default_headers: Optional[Dict[str, str]] = None,
+        ca_file: Optional[str] = None,
     ) -> None:
         t = self._init_common(api_key, base_url, max_retries, timeout)
         self._timeout = t
         self._default_headers = dict(default_headers) if default_headers else None
+        # ca_file: opt-in extra CA (PEM), e.g. a self-hosted gateway's private
+        # CA. It is trusted on top of the public roots, for HTTP and the
+        # WebSocket alike. Unset, nothing changes.
+        ca_ctx = _ca_file_ssl_context(ca_file) if ca_file else None
         #: TLS context for the WebSocket path. ``None`` means the shared
         #: process-wide one; pass your own to override.
-        self._ssl_context = ssl_context
+        self._ssl_context = ssl_context or ca_ctx
         # See the sync client: a transport we built is ours to configure and to
         # close; one handed to us belongs to the caller.
         self._owns_http = http_client is None
@@ -2381,6 +2391,7 @@ class AsyncSvara(_ClientBase):
                 headers=_headers(self.api_key),
                 timeout=t,
                 limits=DEFAULT_LIMITS,
+                **({"verify": ca_ctx} if ca_ctx is not None else {}),
             )
         else:
             self._http = http_client

@@ -31,11 +31,10 @@ and this file says exactly where.
     (`hooks/export_svara_key.sh`) exports it as `SVARA_API_KEY`. A key the
     user exported already wins.
 
-### Fixed
-- **The WebSocket path honours `SSL_CERT_FILE`.** HTTP (httpx) already did;
-  the WebSocket used certifi only, so a server with a private CA worked over
-  HTTP and failed eager streaming with `CERTIFICATE_VERIFY_FAILED`. Without
-  `SSL_CERT_FILE` nothing changes.
+- **`ca_file=` on `AsyncSvara` and `svara.livekit.TTS`.** An opt-in PEM CA,
+  trusted on top of the public roots for both HTTP and the WebSocket, for a
+  server with a private CA (a self-hosted gateway). Unset, nothing changes; an
+  explicit `ssl_context` or `http_client` still wins.
 
 ### Changed
 - **Licence: Apache-2.0.** The SDK, CLI, integrations, docs and skills are now
