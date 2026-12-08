@@ -184,7 +184,13 @@ def _build_ssl_context() -> ssl.SSLContext:
     ``websockets`` (OS trust store). On a host whose OS store carries an expired
     root, that split shows up as HTTP synthesis working while the WebSocket
     fails with an opaque CERTIFICATE_VERIFY_FAILED.
+
+    SSL_CERT_FILE wins when it is set, as it does for httpx (trust_env), so a
+    private CA (a self-hosted gateway) is trusted on the WebSocket path too.
     """
+    cert_file = os.environ.get("SSL_CERT_FILE")
+    if cert_file:
+        return ssl.create_default_context(cafile=cert_file)
     try:
         import certifi
 
