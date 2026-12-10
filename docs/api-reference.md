@@ -237,13 +237,18 @@ A-law always needs `response_format="alaw"`: it shares µ-law's content type.
 
 ## Framework integrations
 
-### `svara.livekit.TTS(*, voice="sv_enhdbrj5", language=None, speed=None, mode="eager", chunk_words=4, peek_words=2, api_key=…, base_url=…, sample_rate=24000, pronunciation_dictionary_id=None, prewarm=True)`
+### `svara.livekit.TTS(*, voice="sv_enhdbrj5", language=None, speed=None, mode="eager", chunk_words=4, peek_words=2, api_key=…, base_url=…, sample_rate=24000, pronunciation_dictionary_id=None, prewarm=True, default_headers=None, ca_file=None)`
 
 LiveKit Agents plugin. `mode="eager"` forwards the LLM token stream over the
 input-streaming WebSocket and keeps the next socket prewarmed between turns;
 `mode="http"` buffers sentences over HTTP. `update_options(voice=, language=,
 speed=, mode=, pronunciation_dictionary_id=)` changes them live. Reports
 `label="svara.TTS"`, `provider="svara"`, `model="svara-tts-turbo"`.
+`default_headers` are sent on every HTTP and WebSocket request, next to
+`xi-api-key`: for example a gateway's own `Authorization` in front of a
+self-hosted Svara. `ca_file` is an opt-in PEM CA trusted on top of the public
+roots, for HTTP and the WebSocket (e.g. that gateway's private CA); `AsyncSvara`
+takes it too. Unset, TLS trust is unchanged.
 
 ### `svara.pipecat.SvaraTTSService(*, voice=…, api_key=…, base_url=…, model=…, language=…, speed=…, pronunciation_dictionary_id=…, sample_rate=None, client=None, settings=None, **kwargs)`
 

@@ -8,6 +8,10 @@ and this file says exactly where.
 ## [Unreleased]
 
 ### Added
+- **LiveKit plugin: `default_headers=`.** `svara.livekit.TTS` passes them to its
+  client, so every HTTP and WebSocket request carries them. This is for a
+  self-hosted Svara behind a gateway that wants its own `Authorization` header;
+  the Svara key still goes as `xi-api-key`.
 - **Agent skills** in `skills/`, in the [agentskills.io](https://agentskills.io)
   format. There are seven: `svara-tts`, `svara-voices`, `svara-voice-agent`,
   `svara-telephony`, `svara-multilingual`, `svara-narration` and `svara-migrate`.
@@ -26,6 +30,11 @@ and this file says exactly where.
     keeps it in the system keychain, and a SessionStart hook
     (`hooks/export_svara_key.sh`) exports it as `SVARA_API_KEY`. A key the
     user exported already wins.
+
+- **`ca_file=` on `AsyncSvara` and `svara.livekit.TTS`.** An opt-in PEM CA,
+  trusted on top of the public roots for both HTTP and the WebSocket, for a
+  server with a private CA (a self-hosted gateway). Unset, nothing changes; an
+  explicit `ssl_context` or `http_client` still wins.
 
 ### Changed
 - **Licence: Apache-2.0.** The SDK, CLI, integrations, docs and skills are now

@@ -149,3 +149,25 @@ def test_http_mode_splits_cjk_sentences(text, sentences, rest):
     from svara.livekit.tts import _split_sentences
 
     assert _split_sentences(text) == (sentences, rest)
+
+
+def test_default_headers_reach_the_client():
+    """A gateway in front of a self-hosted Svara wants its own Authorization;
+    the plugin must hand default_headers to its client, next to xi-api-key."""
+    t = _tts(default_headers={"Authorization": "Bearer gw"})
+    h = t._client._request_headers()
+    assert h["Authorization"] == "Bearer gw"
+    assert h["xi-api-key"] == "sk_test"
+
+
+def test_no_default_headers_by_default():
+    assert "Authorization" not in _tts()._client._request_headers()
+
+
+def test_ca_file_reaches_the_client(tmp_path):
+    import certifi
+
+    pem = tmp_path / "ca.pem"
+    pem.write_text(open(certifi.where()).read())  # any valid PEM
+    assert _tts(ca_file=str(pem))._client._ssl_context is not None
+    assert _tts()._client._ssl_context is None

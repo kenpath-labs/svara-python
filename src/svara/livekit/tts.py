@@ -18,7 +18,7 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass, replace
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger("svara.livekit")
 
@@ -96,6 +96,8 @@ class TTS(tts.TTS):
         sample_rate: int = SAMPLE_RATE,
         pronunciation_dictionary_id: Optional[str] = None,
         prewarm: bool = True,
+        default_headers: Optional[Dict[str, str]] = None,
+        ca_file: Optional[str] = None,
     ) -> None:
         super().__init__(
             capabilities=tts.TTSCapabilities(streaming=True),
@@ -111,6 +113,8 @@ class TTS(tts.TTS):
         self._client = AsyncSvara(
             api_key=api_key if is_given(api_key) else None,
             base_url=base_url if is_given(base_url) else None,
+            default_headers=default_headers,  # e.g. a gateway's own Authorization in front of a self-hosted Svara
+            ca_file=ca_file,  # opt-in extra CA, e.g. that gateway's private CA
         )
         self._opts = _Opts(
             voice=voice, language=language, speed=speed,
