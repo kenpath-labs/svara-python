@@ -7,6 +7,8 @@ and this file says exactly where.
 
 ## [Unreleased]
 
+## [0.2.2] — 2026-12-10
+
 ### Added
 - **LiveKit plugin: `default_headers=`.** `svara.livekit.TTS` passes them to its
   client, so every HTTP and WebSocket request carries them. This is for a
