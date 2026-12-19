@@ -36,11 +36,49 @@ and this file says exactly where.
   handshake; the server decides. With the hosted base URL (any
   `kenpathlabs.com` host) a missing key still raises `MissingAPIKeyError`
   before any request, as before. `svara.livekit.TTS` and
-  `svara.pipecat.SvaraTTSService` inherit this.
+  `svara.pipecat.SvaraTTSService` inherit this. Combined with the LiveKit
+  plugin's `default_headers=` (0.2.2), a gateway's own `Authorization` can be
+  the only credential sent.
 - **`svara doctor` works without a key against a self-hosted server.** The key
   row reports "not set, not needed" instead of failing, and a server with no
   `/v1/usage` shows `skip` rather than a warning. Against the hosted API
   nothing changes.
+
+## [0.2.2] — 2026-12-10
+
+### Added
+- **LiveKit plugin: `default_headers=`.** `svara.livekit.TTS` passes them to its
+  client, so every HTTP and WebSocket request carries them. This is for a
+  self-hosted Svara behind a gateway that wants its own `Authorization` header;
+  the Svara key still goes as `xi-api-key`.
+- **Agent skills** in `skills/`, in the [agentskills.io](https://agentskills.io)
+  format. There are seven: `svara-tts`, `svara-voices`, `svara-voice-agent`,
+  `svara-telephony`, `svara-multilingual`, `svara-narration` and `svara-migrate`.
+  - `svara-voices/scripts/find_voices.py` finds and previews voices against the
+    public catalogue. It needs no key and no dependencies.
+  - `svara-narration/scripts/narrate.py` narrates text of any length into one
+    WAV, with SRT subtitles.
+  - `.claude-plugin/` makes the repo a Claude Code marketplace.
+  - Install with `npx skills add kenpath-labs/svara-python` or
+    `/plugin marketplace add kenpath-labs/svara-python`.
+  - `docs/agent-skills.md` lists where the skills are published.
+  - Skills are not part of the PyPI package.
+  - `plugin.json` carries docs, support, privacy and terms links and an icon
+    for the Claude plugin directory listing.
+  - The Claude Code plugin asks for the Svara API key as a masked setting,
+    keeps it in the system keychain, and a SessionStart hook
+    (`hooks/export_svara_key.sh`) exports it as `SVARA_API_KEY`. A key the
+    user exported already wins.
+
+- **`ca_file=` on `AsyncSvara` and `svara.livekit.TTS`.** An opt-in PEM CA,
+  trusted on top of the public roots for both HTTP and the WebSocket, for a
+  server with a private CA (a self-hosted gateway). Unset, nothing changes; an
+  explicit `ssl_context` or `http_client` still wins.
+
+### Changed
+- **Licence: Apache-2.0.** The SDK, CLI, integrations, docs and skills are now
+  open source. The Svara TTS Turbo model and the hosted API remain proprietary
+  to Kenpath Labs; see `NOTICE`.
 
 ## [0.2.1] — 2026-09-29
 

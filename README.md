@@ -7,6 +7,7 @@ and WebSocket, and G.711 µ-law/A-law at 8 kHz for telephony.
 - Docs: https://docs.kenpathlabs.com · package reference: [api-reference.md](https://github.com/kenpath-labs/svara-python/blob/main/docs/api-reference.md) · [changelog](https://github.com/kenpath-labs/svara-python/blob/main/CHANGELOG.md)
 - API base: `https://api.kenpathlabs.com` · keys: https://platform.kenpathlabs.com
 - Requires Python 3.9+. Depends on `httpx` and `websockets` only.
+- Agent skills for Claude Code, Codex, Cursor and other coding agents: `npx skills add kenpath-labs/svara-python` · [skills/](https://github.com/kenpath-labs/svara-python/tree/main/skills)
 
 ```bash
 pip install svara-voice
@@ -215,6 +216,27 @@ svara --base-url http://localhost:8080 doctor    # self-hosted: no key needed
 `bitrate_kbps` for the lossy three. ElevenLabs-style names translate with
 `output_format("mp3_44100_128")`.
 
+## Agent skills
+
+`skills/` holds [Agent Skills](https://agentskills.io) that teach coding
+agents to build with Svara: speech generation, voice discovery, voice agents,
+telephony, multilingual text, long-form narration, and migration from OpenAI or
+ElevenLabs.
+
+```bash
+npx skills add kenpath-labs/svara-python        # Claude Code, Codex, Cursor, Gemini CLI, Copilot, ...
+```
+
+In Claude Code: `/plugin marketplace add kenpath-labs/svara-python`, then
+`/plugin install svara@kenpath-labs`.
+
+**Data the skills send.** Generating speech sends the text, voice and format
+settings to Kenpath Labs' Svara API (`api.kenpathlabs.com`) with the user's own
+API key; nothing goes to any other service. Browsing voices reads only the
+public voice catalogue. The plugin itself stores nothing; in Claude Code the
+optional API key is kept in the system keychain. See
+https://kenpathlabs.com/privacy. See [skills/README.md](https://github.com/kenpath-labs/svara-python/blob/main/skills/README.md).
+
 ## Documentation
 
 [docs/](https://github.com/kenpath-labs/svara-python/tree/main/docs) covers installation, streaming and latency (with the
@@ -230,4 +252,7 @@ assistants. Release notes: [CHANGELOG.md](https://github.com/kenpath-labs/svara-
 
 ## License
 
-Proprietary © Kenpath Labs. See [LICENSE](https://github.com/kenpath-labs/svara-python/blob/main/LICENSE).
+This SDK, its CLI, integrations, docs and agent skills are open source under
+[Apache-2.0](https://github.com/kenpath-labs/svara-python/blob/main/LICENSE).
+The Svara TTS Turbo model and the hosted API are proprietary to Kenpath Labs and
+governed by its terms of service; see [NOTICE](https://github.com/kenpath-labs/svara-python/blob/main/NOTICE).

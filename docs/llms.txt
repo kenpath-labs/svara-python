@@ -140,3 +140,11 @@ socket, 0.9 s sooner on a prepared one).
 `svara languages`, `svara usage`, `svara clone NAME FILE`, `svara doctor`
 (connectivity + key check). `--base-url URL` targets a self-hosted server; no
 key needed there.
+
+## Agent skills
+
+`skills/` in this repo: svara-tts, svara-voices (includes `find_voices.py`; no key
+needed), svara-voice-agent, svara-telephony, svara-multilingual, svara-narration
+(includes `narrate.py` with SRT output) and svara-migrate. Install with
+`npx skills add kenpath-labs/svara-python`, or in Claude Code with
+`/plugin marketplace add kenpath-labs/svara-python`.

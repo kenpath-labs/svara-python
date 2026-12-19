@@ -151,6 +151,28 @@ def test_http_mode_splits_cjk_sentences(text, sentences, rest):
     assert _split_sentences(text) == (sentences, rest)
 
 
+def test_default_headers_reach_the_client():
+    """A gateway in front of a self-hosted Svara wants its own Authorization;
+    the plugin must hand default_headers to its client, next to xi-api-key."""
+    t = _tts(default_headers={"Authorization": "Bearer gw"})
+    h = t._client._request_headers()
+    assert h["Authorization"] == "Bearer gw"
+    assert h["xi-api-key"] == "sk_test"
+
+
+def test_no_default_headers_by_default():
+    assert "Authorization" not in _tts()._client._request_headers()
+
+
+def test_ca_file_reaches_the_client(tmp_path):
+    import certifi
+
+    pem = tmp_path / "ca.pem"
+    pem.write_text(open(certifi.where()).read())  # any valid PEM
+    assert _tts(ca_file=str(pem))._client._ssl_context is not None
+    assert _tts()._client._ssl_context is None
+
+
 def test_keyless_against_a_custom_base_url(monkeypatch):
     """A self-hosted server needs no key; the plugin must not insist on one."""
     monkeypatch.delenv("SVARA_API_KEY", raising=False)
@@ -167,3 +189,14 @@ def test_no_key_against_hosted_still_fails_at_construction(monkeypatch):
     monkeypatch.delenv("SVARA_BASE_URL", raising=False)
     with pytest.raises(MissingAPIKeyError):
         TTS()
+
+
+def test_keyless_with_gateway_headers_sends_only_the_gateway_auth(monkeypatch):
+    """The two self-hosted features together: a gateway's own Authorization
+    in front of a Svara that takes no key. No xi-api-key may ride along."""
+    monkeypatch.delenv("SVARA_API_KEY", raising=False)
+    monkeypatch.delenv("SVARA_BASE_URL", raising=False)
+    t = TTS(base_url="https://tts.internal", default_headers={"Authorization": "Bearer gw"})
+    h = t._client._request_headers()
+    assert h["Authorization"] == "Bearer gw"
+    assert "xi-api-key" not in h
