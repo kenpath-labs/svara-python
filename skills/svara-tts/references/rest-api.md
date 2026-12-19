@@ -76,7 +76,7 @@ so connecting costs nothing when the reply starts.
 
 ## Discovery (public, no key)
 
-- `GET /v1/voices` returns `{"voices": [...]}`, all 320 voices (282 KB). This route has no server-side filters, so filter on the client.
+- `GET /v1/voices` returns `{"voices": [...]}`, the whole catalogue (300+ voices, about 300 KB). This route has no server-side filters, so filter on the client.
 - `GET /v1/voices/{id}` returns one voice. `GET /v1/voices/{id}/preview` returns an `audio/mpeg` sample.
 - `GET /v1/languages` returns `{"languages": [{iso3, iso1, name, region, aliases}]}`.
 - `GET /v1/models` returns `svara-tts-turbo`.

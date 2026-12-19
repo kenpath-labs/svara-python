@@ -156,26 +156,39 @@ Raises `ValueError` for a rate the server cannot render.
 
 ## `client.voices`
 
-- `list(*, language=None, gender=None, curated=None, use_cache=False) -> list[Voice]` — the catalogue (320 voices, 282 KB), filtered client-side. `use_cache=True` reuses the last download.
+- `list(*, language=None, gender=None, curated=None, use_cache=False) -> list[Voice]` — the catalogue (300+ voices, about 300 KB), filtered client-side. `use_cache=True` reuses the last download.
 - `search(query, *, language=None, gender=None, use_cache=True) -> list[Voice]` — every word of `query` must appear in the voice's id, name, accent, language, description or labels. Client-side over the cached catalogue, so repeated searches cost no request.
 - `retrieve(voice_id) -> Voice` — falls back to the catalogue on a 404.
 - `preview(voice_id) -> SpeechResponse` — a sample clip, `audio/mpeg`.
 - `clone(name, files, *, description=None, labels=None) -> Voice` — `POST /v1/voices/add` (multipart, ElevenLabs-shaped). `files` is a path, `bytes`, or a list holding exactly one of them: the server clones from a single reference clip, so more than one raises `InvalidRequestError` before anything is sent. `labels` is a dict. Returns the stored voice (`category == "cloned"`); its `voice_id` works as `voice=` immediately. Not retried.
-- `update(voice_id, *, name=None, description=None, labels=None) -> Voice` — `POST /v1/voices/{voice_id}/edit`. Only the fields passed change; `labels` replaces the whole dict. Built-in voices cannot be edited (the server answers 400 or 404).
-- `delete(voice_id) -> None` — `DELETE /v1/voices/{voice_id}`. Built-in voices cannot be deleted (400, or 404 for a library voice); an unknown id is `NotFoundError`.
+- `update(voice_id, *, name=None, description=None, labels=None) -> Voice` — `POST /v1/voices/{voice_id}/edit`. Only the fields passed change; `labels` replaces the whole dict. `description=""` clears it. A library voice cannot be edited (`NotFoundError`).
+- `delete(voice_id) -> None` — `DELETE /v1/voices/{voice_id}`. An unknown id, a library voice, or another account's voice is `NotFoundError`.
 
 `clone`, `update` and `delete` drop the cached catalogue, so the next
-`list(use_cache=True)` asks the server. They work on a server that offers
-cloning, which today means a self-hosted one: the hosted API has no
-key-authenticated cloning endpoint. A server that refuses the route
-(401/403/404/405) raises `VoiceCloningUnavailableError` rather than a bare
-status error. A 401 that is about the key itself stays `AuthenticationError`,
-and on `update`/`delete` a 404 that names the voice stays `NotFoundError`.
+`list(use_cache=True)` asks the server. None of the three is ever retried, a
+429 or 503 included: `retry_after` on the error says when the server wants to
+be asked again. A self-hosted server offers cloning to everyone; on the hosted
+API it is switched on per account.
 
-A cloned voice works with `speech.create` and `speech.stream`. The current
-self-hosted server does not resolve locally cloned voices on the native
-WebSocket, so `stream_input`, `prepare` and the LiveKit plugin's eager mode
-answer `NotFoundError` for one; use the HTTP calls (LiveKit `mode="http"`).
+`VoiceCloningUnavailableError` means cloning is not there to be used: the
+server answered `voice_cloning_not_enabled` (hosted, the account does not have
+it) or `feature_unavailable` (self-hosted), or it has no cloning routes and
+answered a bare 404/405. Every other refusal is the ordinary error for its
+status, with the server's `code` and message:
+
+| Error | Status · `code` |
+|---|---|
+| `AuthenticationError` | 401 · `missing_api_key`, `invalid_api_key` |
+| `PermissionDeniedError` | 403 · `voice_limit_reached` |
+| `NotFoundError` | 404 · `voice_not_found` (unknown, deleted, a library voice, or another account's) |
+| `ConflictError` | 409 · `voice_name_taken` |
+| `APIStatusError` | 413 · `file_too_large` |
+| `UnprocessableEntityError` | 422 · `invalid_name`, `invalid_description`, `invalid_labels`, `invalid_audio`, `audio_too_short`, `audio_too_long`, `too_many_files`, `invalid_request` |
+| `RateLimitError` | 429 · `clone_rate_limited` (`retry_after` set) |
+| `InternalServerError` | 503 · `cloning_unavailable` |
+
+A cloned voice works everywhere a library voice does, the WebSocket calls
+(`stream_input`, `prepare`) included.
 
 `Voice`: `voice_id, name, gender, accent_family, description, model_id,
 category, curated, is_default, preview_url, quality_warning: list[str],
@@ -235,7 +248,7 @@ SvaraError                      .message .status_code .code .body .request_id .r
     ├── AuthenticationError     401  invalid_api_key / missing_api_key
     ├── PermissionError_        403
     ├── NotFoundError           404  unknown voice
-    ├── VoiceCloningUnavailableError  401/403/404/405 from voices.clone/update/delete: no cloning on this server
+    ├── VoiceCloningUnavailableError  voices.clone/update/delete: cloning not enabled for the account (403), or no cloning on this server (404/405)
     ├── BadRequestError         400
     │   └── UnprocessableEntityError  422  (.code == "validation_error", message names the field)
     ├── ConflictError           409  a dictionary with that name exists
@@ -307,7 +320,7 @@ server without `/v1/usage` shows `skip` on that row instead of a warning.
 - `WS /v1/audio/speech/stream-input` — eager input-streaming
 - `POST /v1/text-to-speech/{voice}/with-timestamps` and `…/stream/with-timestamps` — timestamps
 - `GET /v1/voices`, `/v1/voices/{id}`, `/v1/voices/{id}/preview`
-- `POST /v1/voices/add`, `POST /v1/voices/{id}/edit`, `DELETE /v1/voices/{id}` — voice cloning, on servers that offer it
+- `POST /v1/voices/add`, `POST /v1/voices/{id}/edit`, `DELETE /v1/voices/{id}` — voice cloning
 - `GET /v1/languages`, `GET /v1/usage`, `GET /v1/models`
 - `GET /v1/pronunciation-dictionaries`, `…/{id}`, `POST …/add-from-rules`
 

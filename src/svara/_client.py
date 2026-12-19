@@ -7,7 +7,7 @@ Thin, well-typed wrapper over the public speech API
 * ``wss …/v1/audio/speech/stream-input``   — eager input-streaming
 * ``GET  /v1/voices``, ``/v1/voices/{id}``, ``/v1/voices/{id}/preview``
 * ``POST /v1/voices/add``, ``POST /v1/voices/{id}/edit``, ``DELETE /v1/voices/{id}``
-  — voice cloning, on servers that offer it
+  — voice cloning
 * ``GET  /v1/languages``, ``GET /v1/usage``, ``GET /v1/models``
 * ``GET/POST /v1/pronunciation-dictionaries``
 """
@@ -53,6 +53,7 @@ from .exceptions import (
     SvaraError,
     VoiceCloningUnavailableError,
     parse_error_body,
+    parse_retry_after,
     raise_for_status,
 )
 from .types import (
@@ -1175,29 +1176,48 @@ def _voice_fields(
     return data
 
 
-def _raise_voice_write_error(r: httpx.Response, sent_key: bool, *, creating: bool) -> NoReturn:
+#: Server codes that mean "cloning is switched off here", whatever the status:
+#: the hosted API when the account does not have it, and a self-hosted server
+#: answering for a feature it does not carry.
+_CLONING_OFF_CODES = ("voice_cloning_not_enabled", "feature_unavailable")
+
+
+def _raise_voice_write_error(r: httpx.Response, *, creating: bool) -> NoReturn:
     """Raise for a refused clone, edit or delete.
 
-    A server without cloning does not say so: the hosted API and a worker with
-    cloning switched off answer 401/403/404/405 like any unknown route. Those
-    become :class:`VoiceCloningUnavailableError`. What stays an ordinary error:
-    a 401 that is really about the key, and (on edit/delete) a 404 that names
-    the voice, which means the route exists and the voice does not.
+    :class:`VoiceCloningUnavailableError` is for one situation only: cloning is
+    not there to be used. Either the server says so with a code
+    (``voice_cloning_not_enabled``, ``feature_unavailable``), or it has no such
+    route and answers with a bare 404/405 that carries no code.
+
+    Everything else is the ordinary error for its status, with the server's
+    code and message: a voice limit (403), a taken name (409), a rejected clip
+    (422), a clone rate limit (429). A caller can act on each of those, and
+    "cloning unavailable" would hide which one it was.
     """
     status, body = r.status_code, r.text
     rid = r.headers.get("x-request-id")
-    if status in (401, 403, 404, 405):
-        code, detail = parse_error_body(body)
-        key_problem = status == 401 and (not sent_key or code in ("invalid_api_key", "missing_api_key"))
-        voice_missing = (status == 404 and not creating and detail is not None
-                         and detail.strip().lower() != "not found")
-        if not key_problem and not voice_missing:
+    code, detail = parse_error_body(body)
+    where = f"{r.request.url.scheme}://{r.request.url.host}{r.request.url.path}"
+    said = f"answered {status}" + (f" {code}" if code else "") + (f": {detail}" if detail else "")
+    kwargs: Dict[str, Any] = dict(status_code=status, body=body, request_id=rid, code=code,
+                                  retry_after=parse_retry_after(r.headers))
+    if code == "voice_cloning_not_enabled":
+        raise VoiceCloningUnavailableError(
+            f"Voice cloning is not enabled for this account ({where} {said}).", **kwargs)
+    if code in _CLONING_OFF_CODES:
+        raise VoiceCloningUnavailableError(
+            f"Voice cloning is not available on this server ({where} {said}).", **kwargs)
+    if code is None and status in (404, 405):
+        # No code: not a Svara cloning route talking. On add that is always a
+        # missing route. On edit/delete a 404 may instead be an older server
+        # naming the voice it could not find, which is a NotFoundError.
+        names_the_voice = (status == 404 and not creating and detail is not None
+                           and detail.strip().lower() != "not found")
+        if not names_the_voice:
             raise VoiceCloningUnavailableError(
-                f"Voice cloning is not available on this server ({r.request.url.scheme}://"
-                f"{r.request.url.host}{r.request.url.path} answered {status}"
-                + (f": {detail}" if detail else "") + "). The hosted Svara API does not offer "
-                "cloning by API key; a self-hosted Svara server does.",
-                status_code=status, body=body, request_id=rid, code=code)
+                f"Voice cloning is not available on this server ({where} {said}). "
+                "The server has no such route.", **kwargs)
     raise_for_status(status, body, rid, r.headers)
 
 
@@ -1251,7 +1271,7 @@ class _SyncVoices:
         ``use_cache=True`` returns a previously fetched copy if there is one.
         Off by default so ``list()`` keeps meaning "ask the server", but worth
         turning on in a process that resolves voices repeatedly: the catalogue
-        is 320 voices and **282 KB** on the wire.
+        is 300+ voices and about **300 KB** on the wire.
         """
         if use_cache and self._c._voice_cache is not None:
             return _filter_voices(self._c._voice_cache, language=language, gender=gender,
@@ -1288,7 +1308,7 @@ class _SyncVoices:
         """Fetch a single voice by id.
 
         Falls back to the catalogue on a 404, reusing a cached copy when there
-        is one so resolving *n* voices does not download 282 KB *n* times.
+        is one so resolving *n* voices does not download about 300 KB *n* times.
         """
         def _once() -> Voice:
             try:
@@ -1338,9 +1358,11 @@ class _SyncVoices:
         the server clones from a single clip, so more are refused). The
         returned voice's ``voice_id`` works as ``voice=`` straight away.
 
-        Raises :class:`VoiceCloningUnavailableError` when the server does not
-        offer cloning — the hosted API today. Not retried: a clone that did
-        land would be created twice.
+        Raises :class:`VoiceCloningUnavailableError` when cloning is not
+        enabled for the account or the server has no cloning at all. A voice
+        limit, a taken name, a rejected clip or a rate limit is the ordinary
+        error for its status. Never retried, 429 and 503 included: a clone
+        that did land would be created twice.
         """
         data, upload = _clone_request(name, files, description, labels)
         try:
@@ -1351,7 +1373,7 @@ class _SyncVoices:
         except httpx.HTTPError as e:
             raise APIConnectionError(str(e)) from e
         if r.status_code != 200:
-            _raise_voice_write_error(r, bool(self._c.api_key), creating=True)
+            _raise_voice_write_error(r, creating=True)
         self._c._voice_cache = None
         created = _cloned_voice(r.json(), name, description, labels)
         try:
@@ -1371,8 +1393,8 @@ class _SyncVoices:
         """Edit a cloned voice's metadata (``POST /v1/voices/{voice_id}/edit``).
 
         Only the fields passed change; ``labels`` replaces the whole dict. The
-        id is stable. Built-in voices cannot be edited (the server answers
-        400 or 404).
+        id is stable, and ``description=""`` clears the description. A library
+        voice cannot be edited (:class:`NotFoundError`). Never retried.
         """
         data = _voice_fields(name=name, description=description, labels=labels)
         if not data:
@@ -1388,14 +1410,14 @@ class _SyncVoices:
         except httpx.HTTPError as e:
             raise APIConnectionError(str(e)) from e
         if r.status_code != 200:
-            _raise_voice_write_error(r, bool(self._c.api_key), creating=False)
+            _raise_voice_write_error(r, creating=False)
         self._c._voice_cache = None
         return self.retrieve(voice_id)
 
     def delete(self, voice_id: str) -> None:
-        """Delete a cloned voice (``DELETE /v1/voices/{voice_id}``). Built-in
-        voices cannot be deleted (400, or 404 for a library voice); an unknown
-        id is a :class:`NotFoundError`."""
+        """Delete a cloned voice (``DELETE /v1/voices/{voice_id}``). An
+        unknown id, a library voice or another account's voice is a
+        :class:`NotFoundError`. Never retried."""
         try:
             r = self._c._http.delete(
                 self._c._url(f"/v1/voices/{urllib.parse.quote(voice_id, safe='')}"),
@@ -1405,7 +1427,7 @@ class _SyncVoices:
         except httpx.HTTPError as e:
             raise APIConnectionError(str(e)) from e
         if r.status_code not in (200, 204):
-            _raise_voice_write_error(r, bool(self._c.api_key), creating=False)
+            _raise_voice_write_error(r, creating=False)
         self._c._voice_cache = None
 
 
@@ -2478,9 +2500,11 @@ class _AsyncVoices:
         the server clones from a single clip, so more are refused). The
         returned voice's ``voice_id`` works as ``voice=`` straight away.
 
-        Raises :class:`VoiceCloningUnavailableError` when the server does not
-        offer cloning — the hosted API today. Not retried: a clone that did
-        land would be created twice.
+        Raises :class:`VoiceCloningUnavailableError` when cloning is not
+        enabled for the account or the server has no cloning at all. A voice
+        limit, a taken name, a rejected clip or a rate limit is the ordinary
+        error for its status. Never retried, 429 and 503 included: a clone
+        that did land would be created twice.
         """
         data, upload = _clone_request(name, files, description, labels)
         try:
@@ -2491,7 +2515,7 @@ class _AsyncVoices:
         except httpx.HTTPError as e:
             raise APIConnectionError(str(e)) from e
         if r.status_code != 200:
-            _raise_voice_write_error(r, bool(self._c.api_key), creating=True)
+            _raise_voice_write_error(r, creating=True)
         self._c._voice_cache = None
         created = _cloned_voice(r.json(), name, description, labels)
         try:
@@ -2511,8 +2535,8 @@ class _AsyncVoices:
         """Edit a cloned voice's metadata (``POST /v1/voices/{voice_id}/edit``).
 
         Only the fields passed change; ``labels`` replaces the whole dict. The
-        id is stable. Built-in voices cannot be edited (the server answers
-        400 or 404).
+        id is stable, and ``description=""`` clears the description. A library
+        voice cannot be edited (:class:`NotFoundError`). Never retried.
         """
         data = _voice_fields(name=name, description=description, labels=labels)
         if not data:
@@ -2528,14 +2552,14 @@ class _AsyncVoices:
         except httpx.HTTPError as e:
             raise APIConnectionError(str(e)) from e
         if r.status_code != 200:
-            _raise_voice_write_error(r, bool(self._c.api_key), creating=False)
+            _raise_voice_write_error(r, creating=False)
         self._c._voice_cache = None
         return await self.retrieve(voice_id)
 
     async def delete(self, voice_id: str) -> None:
-        """Delete a cloned voice (``DELETE /v1/voices/{voice_id}``). Built-in
-        voices cannot be deleted (400, or 404 for a library voice); an unknown
-        id is a :class:`NotFoundError`."""
+        """Delete a cloned voice (``DELETE /v1/voices/{voice_id}``). An
+        unknown id, a library voice or another account's voice is a
+        :class:`NotFoundError`. Never retried."""
         try:
             r = await self._c._http.delete(
                 self._c._url(f"/v1/voices/{urllib.parse.quote(voice_id, safe='')}"),
@@ -2545,7 +2569,7 @@ class _AsyncVoices:
         except httpx.HTTPError as e:
             raise APIConnectionError(str(e)) from e
         if r.status_code not in (200, 204):
-            _raise_voice_write_error(r, bool(self._c.api_key), creating=False)
+            _raise_voice_write_error(r, creating=False)
         self._c._voice_cache = None
 
 

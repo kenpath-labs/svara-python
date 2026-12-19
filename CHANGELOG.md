@@ -9,8 +9,8 @@ and this file says exactly where.
 
 ### Added
 - **Voice cloning: `voices.clone()`, `voices.update()`, `voices.delete()`** on
-  both clients, for servers that offer it (a self-hosted Svara server; the
-  hosted API has no key-authenticated cloning endpoint today).
+  both clients. A self-hosted Svara server offers cloning to everyone; on the
+  hosted API it is switched on per account.
   `clone(name, files, description=None, labels=None)` posts the
   ElevenLabs-shaped multipart `POST /v1/voices/add` and returns the new
   `Voice`; `update` is `POST /v1/voices/{id}/edit`, `delete` is
@@ -18,14 +18,15 @@ and this file says exactly where.
   them. The server clones from a single clip, so more than one raises
   `InvalidRequestError` instead of the rest being dropped. All three drop the
   cached voice list, which `with_options()` copies now share with the client
-  they came from. None is retried. A cloned voice works with
-  `speech.create` / `speech.stream`; the current self-hosted server does not
-  yet resolve one on the native WebSocket (`stream_input`, `prepare`).
-- **`VoiceCloningUnavailableError`** (an `APIStatusError`): raised when the
-  server refuses a cloning route with 401/403/404/405, which is how the hosted
-  API and a server with cloning switched off answer. A 401 about the key
-  itself is still `AuthenticationError`, and a 404 that names the voice on
-  `update`/`delete` is still `NotFoundError`.
+  they came from. None is ever retried, a 429 or 503 included.
+- **`VoiceCloningUnavailableError`** (an `APIStatusError`): cloning is not
+  there to be used. Raised when the server answers `voice_cloning_not_enabled`
+  (hosted: not enabled for the account) or `feature_unavailable`
+  (self-hosted), or has no cloning routes and answers a bare 404/405. Every
+  other refusal is the ordinary error for its status with the server's `code`:
+  `voice_limit_reached` (403, `PermissionDeniedError`), `voice_not_found`
+  (404), `voice_name_taken` (409, `ConflictError`), the 422 codes
+  (`UnprocessableEntityError`), `clone_rate_limited` (429, `RateLimitError`).
 - **CLI: `svara clone NAME FILE`** (`--description`, `--labels JSON`, `--json`).
 
 ### Changed
@@ -43,6 +44,11 @@ and this file says exactly where.
   row reports "not set, not needed" instead of failing, and a server with no
   `/v1/usage` shows `skip` rather than a warning. Against the hosted API
   nothing changes.
+
+### Docs
+- The docs and agent skills no longer state an exact voice count ("320
+  voices"); the catalogue has grown and will again. They say "300+ voices".
+  The catalogue snapshot in `skills/svara-voices/references/` is regenerated.
 
 ## [0.2.2] — 2026-12-10
 

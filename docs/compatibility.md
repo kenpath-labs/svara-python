@@ -64,8 +64,8 @@ Verified against production:
 | `text_to_speech.convert` / `.stream` | yes | all `output_format` names incl. `ulaw_8000`, `alaw_8000` |
 | `text_to_speech.convert_with_timestamps` / `.stream_with_timestamps` | yes | character alignment, chunk-relative and approximate |
 | `text_to_speech.convert_realtime` (WebSocket) | yes | first audio ≈ 1.0 s — see below |
-| `voices.get_all` / `.get` | yes | 320 voices; `labels` carry language, accent, quality band |
-| `voices.search` (`GET /v2/voices`) | yes | same 320-voice roster as `get_all`, with search and paging |
+| `voices.get_all` / `.get` | yes | 300+ voices; `labels` carry language, accent, quality band |
+| `voices.search` (`GET /v2/voices`) | yes | same roster as `get_all`, with search and paging |
 | `models.list` | yes | one model, `svara-tts-turbo` |
 | `user.subscription.get` | yes | character counts in EL's shape |
 | `pronunciation_dictionaries.list` | yes | manage rules in the Svara console |

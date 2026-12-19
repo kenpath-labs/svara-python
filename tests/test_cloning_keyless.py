@@ -21,10 +21,13 @@ from svara import (
     APIStatusError,
     AsyncSvara,
     AuthenticationError,
-    BadRequestError,
+    ConflictError,
+    InternalServerError,
     InvalidRequestError,
     MissingAPIKeyError,
     NotFoundError,
+    PermissionDeniedError,
+    RateLimitError,
     Svara,
     SvaraError,
     UnprocessableEntityError,
@@ -455,66 +458,109 @@ def test_async_clone_update_delete_and_cache_invalidation():
 
 
 # ── cloning: the server says no ──────────────────────────────────────────────
+# Bodies below are the real ones. Hosted (staging, 2026-12-19) answers
+# {"detail": {"status", "message"}}; the self-hosted server adds "code" and an
+# OpenAI-style "error" object; production, which has no cloning routes yet,
+# answers a bare 404 {"detail": "Not Found"}.
 
-# The 404 row is what the hosted API really answers on all three routes
-# (observed 2026-12-19: 404 {"detail":"Not Found"}, with a valid key).
-REFUSALS = [
-    (401, {"detail": {"status": "unauthorized", "message": "console session required"}}),
-    (403, {"detail": "Forbidden"}),
-    (404, {"detail": "Not Found"}),
-    (405, {"detail": "Method Not Allowed"}),
+def _hosted(status, message="..."):
+    return {"detail": {"status": status, "message": message}}
+
+
+def _self_hosted(status, message="..."):
+    return {"detail": {"status": status, "code": status, "message": message},
+            "error": {"message": message, "type": "invalid_request_error", "code": status}}
+
+
+UNAVAILABLE = [
+    (403, _hosted("voice_cloning_not_enabled", "Voice cloning by API is not enabled for this account."),
+     "not enabled for this account"),
+    (404, _self_hosted("feature_unavailable"), "not available on this server"),
+    (404, {"detail": "Not Found"}, "not available on this server"),
+    (405, {"detail": "Method Not Allowed"}, "not available on this server"),
+]
+
+CALLS = [
+    ("clone", lambda c: c.voices.clone("v", AUDIO)),
+    ("update", lambda c: c.voices.update("clone01", name="x")),
+    ("delete", lambda c: c.voices.delete("clone01")),
 ]
 
 
-@pytest.mark.parametrize("status,body", REFUSALS)
-def test_clone_refused_by_the_server_is_a_typed_cloning_unavailable_error(status, body):
+@pytest.mark.parametrize("name,call", CALLS)
+@pytest.mark.parametrize("status,body,fragment", UNAVAILABLE)
+def test_cloning_switched_off_is_a_typed_cloning_unavailable_error(name, call, status, body, fragment):
     c = _client(lambda r: httpx.Response(status, json=body), api_key="sk_test")
     with pytest.raises(VoiceCloningUnavailableError) as e:
-        c.voices.clone("v", AUDIO)
+        call(c)
     err = e.value
     assert isinstance(err, APIStatusError) and isinstance(err, SvaraError)
     assert err.status_code == status and json.loads(err.body) == body
-    assert "not available on this server" in err.message
-    assert "/v1/voices/add" in err.message and str(status) in err.message
+    assert fragment in err.message and str(status) in err.message
+    assert "/v1/voices/" in err.message
+    assert "does not offer" not in err.message          # hosted does, per account
 
 
-@pytest.mark.parametrize("status,body", REFUSALS)
-def test_async_clone_refused_is_the_same_typed_error(status, body):
+def test_not_enabled_carries_the_servers_code_and_words():
+    body = _hosted("voice_cloning_not_enabled", "Contact support to enable it.")
+    c = _client(lambda r: httpx.Response(403, json=body), api_key="sk_test")
+    with pytest.raises(VoiceCloningUnavailableError) as e:
+        c.voices.clone("v", AUDIO)
+    assert e.value.code == "voice_cloning_not_enabled"
+    assert "Contact support to enable it." in e.value.message
+
+
+@pytest.mark.parametrize("status,body,fragment", UNAVAILABLE)
+def test_async_cloning_switched_off_is_the_same_typed_error(status, body, fragment):
     async def go():
         c = _async_client(lambda r: httpx.Response(status, json=body), api_key="sk_test")
-        with pytest.raises(VoiceCloningUnavailableError) as e:
-            await c.voices.clone("v", AUDIO)
-        assert e.value.status_code == status
+        for call in (lambda: c.voices.clone("v", AUDIO), lambda: c.voices.update("x", name="y"),
+                     lambda: c.voices.delete("x")):
+            with pytest.raises(VoiceCloningUnavailableError) as e:
+                await call()
+            assert e.value.status_code == status and fragment in e.value.message
 
     asyncio.run(go())
 
 
-@pytest.mark.parametrize("call", [
-    lambda c: c.voices.update("clone01", name="x"),
-    lambda c: c.voices.delete("clone01"),
-])
-@pytest.mark.parametrize("status,body", REFUSALS)
-def test_update_and_delete_refused_are_cloning_unavailable_too(call, status, body):
+# A request the server understood and refused is the ordinary error for its
+# status, with the server's code: the caller can act on each of these.
+ORDINARY = [
+    (401, _hosted("invalid_api_key", "API key not recognised."), AuthenticationError, "invalid_api_key"),
+    (401, _hosted("missing_api_key", "Provide xi-api-key."), AuthenticationError, "missing_api_key"),
+    (401, {"detail": "Unauthorized"}, AuthenticationError, None),
+    (403, _hosted("voice_limit_reached", "This account holds 10 voices."), PermissionDeniedError,
+     "voice_limit_reached"),
+    (403, {"detail": "Forbidden"}, PermissionDeniedError, None),
+    (404, _hosted("voice_not_found", "Voice 'x' was not found."), NotFoundError, "voice_not_found"),
+    (409, _hosted("voice_name_taken", "This account already has a voice named 'v'."), ConflictError,
+     "voice_name_taken"),
+    (413, _hosted("file_too_large", "Over 12 MB."), APIStatusError, "file_too_large"),
+    (422, _hosted("invalid_audio", "That file could not be read as audio."), UnprocessableEntityError,
+     "invalid_audio"),
+    (422, _hosted("audio_too_short"), UnprocessableEntityError, "audio_too_short"),
+    (422, _hosted("too_many_files"), UnprocessableEntityError, "too_many_files"),
+    (422, _self_hosted("invalid_voice_request"), UnprocessableEntityError, "invalid_voice_request"),
+    (429, _hosted("clone_rate_limited", "10 clones an hour."), RateLimitError, "clone_rate_limited"),
+    (503, _hosted("cloning_unavailable", "Encoder unreachable."), InternalServerError, "cloning_unavailable"),
+]
+
+
+@pytest.mark.parametrize("name,call", CALLS)
+@pytest.mark.parametrize("status,body,cls,code", ORDINARY)
+def test_a_refused_request_is_the_ordinary_error_with_the_servers_code(name, call, status, body, cls, code):
     c = _client(lambda r: httpx.Response(status, json=body), api_key="sk_test")
-    with pytest.raises(VoiceCloningUnavailableError):
+    with pytest.raises(cls) as e:
         call(c)
+    err = e.value
+    assert not isinstance(err, VoiceCloningUnavailableError)
+    assert err.status_code == status and err.code == code
+    if isinstance(body["detail"], dict):
+        assert body["detail"]["message"] in err.message
 
 
-def test_a_bad_key_stays_an_authentication_error():
-    c = _client(lambda r: httpx.Response(401, json={"detail": {
-        "status": "invalid_api_key", "message": "revoked"}}), api_key="sk_test")
-    with pytest.raises(AuthenticationError) as e:
-        c.voices.clone("v", AUDIO)
-    assert not isinstance(e.value, VoiceCloningUnavailableError)
-
-
-def test_a_401_with_no_key_sent_means_the_server_wants_a_key():
-    c = _client(lambda r: httpx.Response(401, json={"detail": "Unauthorized"}))
-    with pytest.raises(AuthenticationError):
-        c.voices.clone("v", AUDIO)
-
-
-def test_a_404_that_names_the_voice_is_not_found_not_cloning_unavailable():
+def test_a_bare_404_on_edit_or_delete_that_names_the_voice_is_not_found():
+    """An older self-hosted server has no codes; its 404 says which voice."""
     w = _Worker()
     c = _client(w)
     for call in (lambda: c.voices.delete("nope"), lambda: c.voices.update("nope", name="x")):
@@ -523,15 +569,80 @@ def test_a_404_that_names_the_voice_is_not_found_not_cloning_unavailable():
         assert not isinstance(e.value, VoiceCloningUnavailableError)
 
 
-def test_other_clone_failures_keep_their_ordinary_classes():
-    c = _client(lambda r: httpx.Response(422, json={"detail": "Could not encode audio: bad"}))
-    with pytest.raises(UnprocessableEntityError) as e:
-        c.voices.clone("v", AUDIO)
-    assert "Could not encode audio" in e.value.message
+@pytest.mark.parametrize("name,call", CALLS)
+@pytest.mark.parametrize("status,headers", [(429, {"retry-after": "1800"}), (503, {"retry-after": "5"})])
+def test_writes_are_never_retried_even_on_429_and_503(monkeypatch, name, call, status, headers):
+    monkeypatch.setattr(core.time, "sleep", lambda s: pytest.fail("slept: a retry was scheduled"))
+    hits = {"n": 0}
 
-    c = _client(lambda r: httpx.Response(400, json={"detail": "cannot delete a built-in voice"}))
-    with pytest.raises(BadRequestError):
-        c.voices.delete("sv_x")
+    def handler(req: httpx.Request) -> httpx.Response:
+        hits["n"] += 1
+        return httpx.Response(status, json=_hosted("clone_rate_limited"), headers=headers)
+
+    with pytest.raises(APIStatusError) as e:
+        call(_client(handler, api_key="sk_test", max_retries=3))
+    assert hits["n"] == 1, f"{name} was retried on {status}"
+    assert e.value.retry_after == float(headers["retry-after"])    # the caller decides when
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_async_writes_are_never_retried_either(monkeypatch, status):
+    async def no_sleep(s):
+        pytest.fail("slept: a retry was scheduled")
+
+    monkeypatch.setattr(core.asyncio, "sleep", no_sleep)
+    hits = {"n": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        hits["n"] += 1
+        return httpx.Response(status, json=_hosted("clone_rate_limited"), headers={"retry-after": "5"})
+
+    async def go():
+        c = _async_client(handler, api_key="sk_test", max_retries=3)
+        for call in (lambda: c.voices.clone("v", AUDIO), lambda: c.voices.update("x", name="y"),
+                     lambda: c.voices.delete("x")):
+            with pytest.raises(APIStatusError):
+                await call()
+
+    asyncio.run(go())
+    assert hits["n"] == 3
+
+
+def test_hosted_clone_roundtrip_shapes():
+    """The hosted record: a UUID id and extra fields, all kept in ``raw``."""
+    vid = "4dad7356-bc94-4687-89d9-85ef8f43fafe"
+    record = {"voice_id": vid, "name": "Asha", "category": "cloned", "description": None,
+              "labels": {"source": "sdk"}, "preview_url": None, "available_for_tiers": [],
+              "high_quality_base_model_ids": [], "settings": None,
+              "created_at": "2026-12-19T15:10:00Z", "reference_seconds": 8.9,
+              "model_id": "svara-tts-turbo"}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.method == "POST" and req.url.path == "/v1/voices/add":
+            return httpx.Response(200, json={"voice_id": vid, "requires_verification": False})
+        if req.method == "GET":
+            return httpx.Response(200, json=record)
+        return httpx.Response(200, json={"status": "ok"})
+
+    c = _client(handler, api_key="sk_test")
+    v = c.voices.clone("Asha", AUDIO)
+    assert v.voice_id == vid and v.category == "cloned" and v.model_id == "svara-tts-turbo"
+    assert v.raw["reference_seconds"] == 8.9 and v.raw["created_at"].startswith("2026")
+    assert c.voices.update(vid, description="").voice_id == vid     # "" clears it on hosted
+    assert c.voices.delete(vid) is None
+
+
+def test_update_sends_an_empty_description_so_the_server_can_clear_it():
+    seen = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.method == "POST":
+            seen.update(urllib.parse.parse_qsl(req.content.decode(), keep_blank_values=True))
+            return httpx.Response(200, json={"status": "ok"})
+        return httpx.Response(200, json={"voice_id": "x", "description": None})
+
+    _client(handler).voices.update("x", description="")
+    assert seen == {"description": ""}
 
 
 def test_a_refused_clone_leaves_the_cache_alone():

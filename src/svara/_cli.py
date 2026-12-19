@@ -6,7 +6,7 @@
     svara voices --json
     svara languages
     svara usage
-    svara clone "My voice" reference.wav      # self-hosted servers; prints the new voice id
+    svara clone "My voice" reference.wav      # prints the new voice id
     svara doctor          # connectivity + key check with timings, for support tickets
 
 Every command takes ``--base-url`` (or ``$SVARA_BASE_URL``) to talk to a
@@ -311,7 +311,7 @@ def build_parser() -> argparse.ArgumentParser:
     usage.set_defaults(func=_cmd_usage)
 
     clone = sub.add_parser(
-        "clone", help="clone a voice from a reference clip (self-hosted servers)")
+        "clone", help="clone a voice from a reference clip")
     clone.add_argument("name", metavar="NAME", help="display name for the new voice")
     clone.add_argument("file", metavar="FILE", help="one reference audio clip")
     clone.add_argument("--description", "-d", default=None)

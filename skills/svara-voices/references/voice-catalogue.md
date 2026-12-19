@@ -1,6 +1,6 @@
 # Svara voice catalogue
 
-Snapshot of `GET /v1/voices` taken 2026-10-03: 320 voices, 82 languages. The live catalogue wins; regenerate with `python scripts/find_voices.py --markdown`.
+Snapshot of `GET /v1/voices` taken 2026-12-19: 346 voices, 82 languages. The live catalogue wins; regenerate with `python scripts/find_voices.py --markdown`.
 
 Grouped by the voice's native language (its home accent). Every voice speaks every language. Band A is the best quality; prefer it for anything customers hear.
 
@@ -154,6 +154,21 @@ Grouped by the voice's native language (its home accent). Every voice speaks eve
 | `sv_hzagytqd` | Putra | male | young | calm | B | balinese |
 | `sv_gc728eck` | Sari | female | middle_aged | calm | C | indonesian |
 
+## Korean
+
+| voice_id | name | gender | age | style | band | accent |
+|---|---|---|---|---|---|---|
+| `sv_5wamsndf` | Haeun | female | old | casual | A | seoul |
+| `sv_ctsxkv64` | Minho | male | young | calm | A | korean |
+| `sv_qrm5h5fa` | Minjun | male | middle_aged | calm | A | seoul |
+| `sv_mbfs8hk4` | Seoyeon | female | middle_aged | calm | A | korean |
+| `sv_dd6hjlzp` | Dohyun | male | middle_aged | confident | B | seoul |
+| `sv_5r8nas8k` | Jiho | male | young | crisp | B | seoul |
+| `sv_9nrg999d` | Jihoon | male | middle_aged | calm | B | korean |
+| `sv_eczx9bcx` | Jiwoo | female | middle_aged | calm | B | seoul |
+| `sv_pemk6pd5` | Sora | female | young | pleasant | B | seoul |
+| `sv_xxh9axch` | Yuna | female | young | calm | C | seoul |
+
 ## Tamil
 
 | voice_id | name | gender | age | style | band | accent |
@@ -293,19 +308,6 @@ Grouped by the voice's native language (its home accent). Every voice speaks eve
 | `sv_g5d3gkdp` | Ranjini | female | young | deep | B | kannada |
 | `sv_c7yf7tun` | Sudeep | male | young | confident | B | kannada |
 
-## Korean
-
-| voice_id | name | gender | age | style | band | accent |
-|---|---|---|---|---|---|---|
-| `sv_5wamsndf` | Haeun | female | old | casual | A | seoul |
-| `sv_ctsxkv64` | Minho | male | young | calm | A | korean |
-| `sv_qrm5h5fa` | Minjun | male | middle_aged | calm | A | seoul |
-| `sv_mbfs8hk4` | Seoyeon | female | middle_aged | calm | A | korean |
-| `sv_5r8nas8k` | Jiho | male | young | crisp | B | seoul |
-| `sv_9nrg999d` | Jihoon | male | middle_aged | calm | B | korean |
-| `sv_eczx9bcx` | Jiwoo | female | middle_aged | calm | B | seoul |
-| `sv_xxh9axch` | Yuna | female | young | calm | C | seoul |
-
 ## Malayalam
 
 | voice_id | name | gender | age | style | band | accent |
@@ -356,6 +358,50 @@ Grouped by the voice's native language (its home accent). Every voice speaks eve
 | `sv_24psy2k6` | Minh | male | young | confident | B | hanoi |
 | `sv_2kmgks46` | Ngọc | female | young | excited | B | northern vietnamese |
 | `sv_3kdtbx9h` | Thao | female | young | confident | B | northern vietnamese |
+
+## Chinese
+
+| voice_id | name | gender | age | style | band | accent |
+|---|---|---|---|---|---|---|
+| `sv_wyjb7ww0` | Bowen | male | young | professional | B | beijing |
+| `sv_vnju6wvl` | Hao | male | young | casual | B | mandarin |
+| `sv_ymbec2pt` | Jun | male | young | calm | B | mandarin |
+| `sv_ll7yass6` | Lin | female | young | upbeat | B | beijing |
+| `sv_ctk6dsim` | Mei | female | young | meditative | B | mandarin |
+| `sv_45ek2sca` | Yun | female | young | professional | B | taiwan |
+
+## Hausa
+
+| voice_id | name | gender | age | style | band | accent |
+|---|---|---|---|---|---|---|
+| `sv_37gq3sm3` | Aisha | female | young | upbeat | B | kano |
+| `sv_9t21b6ki` | Binta | female | middle_aged | confident | B | kano |
+| `sv_31fkpgpf` | Garba | male | middle_aged | confident | B | kano |
+| `sv_n0l4yfeb` | Hauwa | female | middle_aged | calm | B | kano |
+| `sv_dg5r1g4z` | Musa | male | middle_aged | calm | B | zaria |
+| `sv_n8adv04b` | Yakubu | male | middle_aged | calm | B | kano |
+
+## Japanese
+
+| voice_id | name | gender | age | style | band | accent |
+|---|---|---|---|---|---|---|
+| `sv_qy4oztyr` | Aoi | female | young | calm | B | tokyo |
+| `sv_fjkgsy0o` | Emi | female | middle_aged | calm | B | kyushu |
+| `sv_s1ojla8a` | Haruto | male | middle_aged | professional | B | tokyo |
+| `sv_71lsoipx` | Kenta | male | middle_aged | deep | B | tokyo |
+| `sv_9j2qx39f` | Mio | female | young | pleasant | B | kanto |
+| `sv_6q72qb26` | Ren | male | young | professional | B | tokyo |
+
+## Swahili
+
+| voice_id | name | gender | age | style | band | accent |
+|---|---|---|---|---|---|---|
+| `sv_v4t45g6f` | Amani | female | young | upbeat | B | nairobi |
+| `sv_gndu13gu` | Bakari | male | middle_aged | deep | B | swahili |
+| `sv_hw1sq7ii` | Hamisi | male | young | casual | B | dar es salaam |
+| `sv_6oltb5k9` | Jabari | male | young | upbeat | B | nairobi |
+| `sv_4nqa31ce` | Rehema | female | middle_aged | confident | B | nairobi |
+| `sv_kt7kadou` | Zawadi | female | middle_aged | calm | B | tanga |
 
 ## Bhojpuri
 

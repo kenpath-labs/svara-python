@@ -7,7 +7,7 @@ for v in client.voices.list(language="hi", gender="female"):
     print(v.voice_id, v.name, v.accent_family, v.quality_band, v.preview_url)
 ```
 
-`list()` returns the whole catalogue (320 voices, 282 KB) and filters it
+`list()` returns the whole catalogue (300+ voices, about 300 KB) and filters it
 client-side; `use_cache=True` reuses the last download.
 
 Each `Voice` has `voice_id`, `name`, `gender`, `accent_family`, `description`,
@@ -26,8 +26,8 @@ code rather than display names.
 
 ## Cloning a voice
 
-On a server that offers cloning, one reference clip becomes a voice you can
-use in every speech call:
+One reference clip becomes a voice you can use in every speech call,
+streaming and WebSocket included:
 
 ```python
 voice = client.voices.clone(
@@ -45,20 +45,27 @@ client.voices.delete(voice.voice_id)
 - **One clip.** The server clones from a single reference clip. `files` takes
   a path, bytes, or a list with one item; more than one raises
   `InvalidRequestError` instead of silently using only the first.
-- **Where it works.** A self-hosted Svara server. The hosted API does not
-  accept cloning by API key today, and answers these calls with
-  `VoiceCloningUnavailableError`. Catch it to fall back to a library voice.
+- **Where it works.** A self-hosted Svara server offers cloning to everyone.
+  On the hosted API it is switched on per account. Where it is not enabled,
+  or the server has no cloning at all, these calls raise
+  `VoiceCloningUnavailableError`; catch it to fall back to a library voice.
+- **Refusals you can act on** are ordinary errors with the server's `code`
+  and message, not `VoiceCloningUnavailableError`: the account's voice limit
+  (`PermissionDeniedError`, `voice_limit_reached`), a name already in use
+  (`ConflictError`, `voice_name_taken`), a clip the server cannot use
+  (`UnprocessableEntityError`: `invalid_audio`, `audio_too_short`,
+  `audio_too_long`), and the clone rate limit (`RateLimitError`,
+  `clone_rate_limited`, with `retry_after`).
+- **Never retried.** `clone`, `update` and `delete` are sent once, whatever
+  `max_retries` says. A repeated clone could create the voice twice.
 - **The catalogue cache.** `clone`, `update` and `delete` drop the cached
   voice list, so `client.voices.list(use_cache=True)` reflects the change.
-- **HTTP only, for now.** A cloned voice works with `speech.create` and
-  `speech.stream`. The current self-hosted server does not resolve locally
-  cloned voices on the native WebSocket, so `stream_input`, `prepare` and the
-  LiveKit plugin's eager mode raise `NotFoundError` for one. Use the HTTP
-  calls, or `mode="http"` in the LiveKit plugin.
-- `update` changes only the fields you pass; `labels` replaces the whole dict.
-  Library voices cannot be edited or deleted.
+- `update` changes only the fields you pass; `labels` replaces the whole dict
+  and `description=""` clears the description. Library voices cannot be edited
+  or deleted (`NotFoundError`).
 
-From the shell: `svara --base-url http://localhost:8080 clone "Asha" asha.wav`.
+From the shell: `svara clone "Asha" asha.wav` (add `--base-url
+http://localhost:8080` for a self-hosted server).
 
 ## Languages
 

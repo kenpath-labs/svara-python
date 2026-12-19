@@ -1,6 +1,6 @@
 # svara-voice — Python SDK for the Svara TTS API (notes for coding assistants)
 
-> Kenpath Labs' text-to-speech: 82 languages with automatic code-switching, 320
+> Kenpath Labs' text-to-speech: 82 languages with automatic code-switching, 300+
 > voices, streaming over HTTP and WebSocket, telephony formats. This file is the
 > SDK condensed for an LLM writing code against it. Full docs:
 > https://docs.kenpathlabs.com · package docs: docs/ in this repo.
@@ -68,7 +68,10 @@ yields one per chunk. Word-accurate, character-approximate.
 client.voices.list(language="hi", gender="female", use_cache=True)
 client.voices.search("hindi female")   # client-side over the cached catalogue
 client.voices.retrieve("sv_enhdbrj5"); client.voices.preview("sv_enhdbrj5")  # mp3 bytes
-# Cloning: self-hosted servers only (hosted raises VoiceCloningUnavailableError).
+# Cloning: self-hosted servers, and hosted accounts that have it enabled.
+# Not enabled / no such feature -> VoiceCloningUnavailableError. Limit, taken name,
+# bad clip, rate limit -> the ordinary error for the status (.code says which).
+# clone/update/delete are never retried.
 v = client.voices.clone("Asha", "asha.wav", description="warm", labels={"accent": "tamil"})
 client.voices.update(v.voice_id, name="Asha v2"); client.voices.delete(v.voice_id)
 # files = ONE path or bytes; more than one raises InvalidRequestError.
@@ -96,8 +99,8 @@ All are `svara.SvaraError` with `.status_code`, `.code`, `.message`, `.body`.
 Subclasses: `MissingAPIKeyError`, `InvalidRequestError` (client-side, also
 ValueError), `APIConnectionError` → `APITimeoutError`, `StreamInterruptedError`;
 `APIStatusError` → `AuthenticationError` 401, `PermissionError_` 403,
-`NotFoundError` 404, `VoiceCloningUnavailableError` (voices.clone/update/delete
-on a server without cloning), `BadRequestError` 400 → `UnprocessableEntityError` 422,
+`NotFoundError` 404, `VoiceCloningUnavailableError` (voices.clone/update/delete:
+cloning not enabled for the account, or absent on the server), `BadRequestError` 400 → `UnprocessableEntityError` 422,
 `ConflictError` 409, `RateLimitError` 429 →
 `QuotaExceededError` (insufficient_quota, not retried), `InternalServerError` 5xx.
 HTTP retries (2, jittered, Retry-After honoured) are built in; do not add your

@@ -107,14 +107,18 @@ class NotFoundError(APIStatusError):
 
 
 class VoiceCloningUnavailableError(APIStatusError):
-    """This server does not offer voice cloning.
+    """Voice cloning is not there to be used on this account or server.
 
     Raised by ``voices.clone()``, ``voices.update()`` and ``voices.delete()``
-    when the server refuses the route itself (401/403/404/405) rather than the
-    request. The hosted API has no key-authenticated cloning endpoint today,
-    and a self-hosted server can run with cloning switched off; both answer
-    like any unknown route, which on its own reads as a bad key or a missing
-    voice. ``status_code`` and ``body`` carry what the server actually said.
+    when the server says cloning is off (``voice_cloning_not_enabled`` on the
+    hosted API, where it is enabled per account; ``feature_unavailable`` on a
+    self-hosted server), or when it has no cloning routes at all and answers
+    with a bare 404/405. ``status_code``, ``code`` and ``body`` carry what the
+    server actually said.
+
+    Not raised for a request the server understood and refused: a voice limit
+    (403 ``voice_limit_reached``), a taken name (409), a rejected clip (422)
+    or a clone rate limit (429) are the ordinary errors for those statuses.
     """
 
 
