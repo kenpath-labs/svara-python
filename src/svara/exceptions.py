@@ -111,7 +111,7 @@ class VoiceCloningUnavailableError(APIStatusError):
 
     Raised by ``voices.clone()``, ``voices.update()`` and ``voices.delete()``
     when the server says cloning is off (``voice_cloning_not_enabled`` on the
-    hosted API, where it is enabled per account; ``feature_unavailable`` on a
+    hosted API, where it can be turned off for an account; ``feature_unavailable`` on a
     self-hosted server), or when it has no cloning routes at all and answers
     with a bare 404/405. ``status_code``, ``code`` and ``body`` carry what the
     server actually said.

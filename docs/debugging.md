@@ -31,7 +31,7 @@ that server does want a key, the auth row fails and says so.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `MissingAPIKeyError` at construction | no key passed and `SVARA_API_KEY` unset, with the hosted base URL | export the key, or `Svara(api_key=...)`; for a self-hosted server set `base_url=` / `SVARA_BASE_URL` instead |
-| `VoiceCloningUnavailableError` | cloning is not enabled for this account (`voice_cloning_not_enabled`), or the server has no cloning (`feature_unavailable`, or a bare 404/405) | hosted: ask for cloning to be enabled on the account; `.code`, `.status_code` and `.body` hold the server's answer |
+| `VoiceCloningUnavailableError` | cloning is not enabled for this account (`voice_cloning_not_enabled`), or the server has no cloning (`feature_unavailable`, or a bare 404/405) | hosted: cloning is on by default, so ask support why it is off for the account; `.code`, `.status_code` and `.body` hold the server's answer |
 | `PermissionDeniedError` … `voice_limit_reached`, `ConflictError` … `voice_name_taken`, `RateLimitError` … `clone_rate_limited` on `voices.clone` | the account's voice limit, a name already in use, too many clones this hour | delete a voice, pick another name, or wait `retry_after` seconds; the SDK never retries a clone itself |
 | `AuthenticationError` … `invalid_api_key` | key revoked, or a key from a different region/gateway | create a new key in the console; check `SVARA_BASE_URL` |
 | `NotFoundError` … `voice 'x' not found` | not a library voice id | use an `sv_…` id from `client.voices.list()`; display names are not ids |

@@ -47,8 +47,8 @@ client = Svara(base_url="https://tts.internal", api_key="...")   # if your serve
 ### Voice cloning
 
 Clone a voice from one reference clip and use the returned id like any other
-voice. A self-hosted server offers this to everyone; on the hosted API it is
-switched on per account:
+voice. A self-hosted server offers this to everyone; on the hosted API every
+account can clone, up to its plan's voice allowance:
 
 ```python
 voice = client.voices.clone("Asha", "asha.wav", description="warm, conversational")

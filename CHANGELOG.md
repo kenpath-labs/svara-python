@@ -7,10 +7,12 @@ and this file says exactly where.
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-19
+
 ### Added
 - **Voice cloning: `voices.clone()`, `voices.update()`, `voices.delete()`** on
   both clients. A self-hosted Svara server offers cloning to everyone; on the
-  hosted API it is switched on per account.
+  hosted API every account can clone, up to its plan's voice allowance.
   `clone(name, files, description=None, labels=None)` posts the
   ElevenLabs-shaped multipart `POST /v1/voices/add` and returns the new
   `Voice`; `update` is `POST /v1/voices/{id}/edit`, `delete` is
@@ -21,7 +23,7 @@ and this file says exactly where.
   they came from. None is ever retried, a 429 or 503 included.
 - **`VoiceCloningUnavailableError`** (an `APIStatusError`): cloning is not
   there to be used. Raised when the server answers `voice_cloning_not_enabled`
-  (hosted: not enabled for the account) or `feature_unavailable`
+  (hosted: turned off for the account) or `feature_unavailable`
   (self-hosted), or has no cloning routes and answers a bare 404/405. Every
   other refusal is the ordinary error for its status with the server's `code`:
   `voice_limit_reached` (403, `PermissionDeniedError`), `voice_not_found`

@@ -168,11 +168,11 @@ Raises `ValueError` for a rate the server cannot render.
 `list(use_cache=True)` asks the server. None of the three is ever retried, a
 429 or 503 included: `retry_after` on the error says when the server wants to
 be asked again. A self-hosted server offers cloning to everyone; on the hosted
-API it is switched on per account.
+API every account can clone, up to its plan's voice allowance.
 
 `VoiceCloningUnavailableError` means cloning is not there to be used: the
-server answered `voice_cloning_not_enabled` (hosted, the account does not have
-it) or `feature_unavailable` (self-hosted), or it has no cloning routes and
+server answered `voice_cloning_not_enabled` (hosted, cloning has been turned
+off for the account) or `feature_unavailable` (self-hosted), or it has no cloning routes and
 answered a bare 404/405. Every other refusal is the ordinary error for its
 status, with the server's `code` and message:
 

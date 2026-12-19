@@ -46,8 +46,10 @@ client.voices.delete(voice.voice_id)
   a path, bytes, or a list with one item; more than one raises
   `InvalidRequestError` instead of silently using only the first.
 - **Where it works.** A self-hosted Svara server offers cloning to everyone.
-  On the hosted API it is switched on per account. Where it is not enabled,
-  or the server has no cloning at all, these calls raise
+  On the hosted API every account can clone, up to its plan's voice allowance
+  (voices made in the console and by API count together). Where cloning has
+  been turned off for an account, or the server has no cloning at all, these
+  calls raise
   `VoiceCloningUnavailableError`; catch it to fall back to a library voice.
 - **Refusals you can act on** are ordinary errors with the server's `code`
   and message, not `VoiceCloningUnavailableError`: the account's voice limit
