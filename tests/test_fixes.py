@@ -206,7 +206,7 @@ def test_stream_does_not_retry_after_audio_has_been_yielded(monkeypatch):
 # ── voices ───────────────────────────────────────────────────────────────────
 
 def test_retrieve_reuses_the_cached_catalogue():
-    """The catalogue is 282 KB. Resolving n library voices must not fetch it n
+    """The catalogue is about 300 KB. Resolving n library voices must not fetch it n
     times."""
     hits = {"list": 0}
 

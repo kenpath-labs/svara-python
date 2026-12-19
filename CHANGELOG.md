@@ -7,6 +7,51 @@ and this file says exactly where.
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-19
+
+### Added
+- **Voice cloning: `voices.clone()`, `voices.update()`, `voices.delete()`** on
+  both clients. A self-hosted Svara server offers cloning to everyone; on the
+  hosted API every account can clone, up to its plan's voice allowance.
+  `clone(name, files, description=None, labels=None)` posts the
+  ElevenLabs-shaped multipart `POST /v1/voices/add` and returns the new
+  `Voice`; `update` is `POST /v1/voices/{id}/edit`, `delete` is
+  `DELETE /v1/voices/{id}`. `files` is a path, bytes, or a list holding one of
+  them. The server clones from a single clip, so more than one raises
+  `InvalidRequestError` instead of the rest being dropped. All three drop the
+  cached voice list, which `with_options()` copies now share with the client
+  they came from. None is ever retried, a 429 or 503 included.
+- **`VoiceCloningUnavailableError`** (an `APIStatusError`): cloning is not
+  there to be used. Raised when the server answers `voice_cloning_not_enabled`
+  (hosted: turned off for the account) or `feature_unavailable`
+  (self-hosted), or has no cloning routes and answers a bare 404/405. Every
+  other refusal is the ordinary error for its status with the server's `code`:
+  `voice_limit_reached` (403, `PermissionDeniedError`), `voice_not_found`
+  (404), `voice_name_taken` (409, `ConflictError`), the 422 codes
+  (`UnprocessableEntityError`), `clone_rate_limited` (429, `RateLimitError`).
+- **CLI: `svara clone NAME FILE`** (`--description`, `--labels JSON`, `--json`).
+
+### Changed
+- **The API key is optional against a self-hosted server.** With `base_url=`
+  or `SVARA_BASE_URL` pointing anywhere other than the hosted API,
+  `Svara()` / `AsyncSvara()` construct without a key, `client.api_key` is
+  `None`, and no `xi-api-key` header is sent on HTTP requests or the WebSocket
+  handshake; the server decides. With the hosted base URL (any
+  `kenpathlabs.com` host) a missing key still raises `MissingAPIKeyError`
+  before any request, as before. `svara.livekit.TTS` and
+  `svara.pipecat.SvaraTTSService` inherit this. Combined with the LiveKit
+  plugin's `default_headers=` (0.2.2), a gateway's own `Authorization` can be
+  the only credential sent.
+- **`svara doctor` works without a key against a self-hosted server.** The key
+  row reports "not set, not needed" instead of failing, and a server with no
+  `/v1/usage` shows `skip` rather than a warning. Against the hosted API
+  nothing changes.
+
+### Docs
+- The docs and agent skills no longer state an exact voice count ("320
+  voices"); the catalogue has grown and will again. They say "300+ voices".
+  The catalogue snapshot in `skills/svara-voices/references/` is regenerated.
+
 ## [0.2.2] — 2026-12-10
 
 ### Added

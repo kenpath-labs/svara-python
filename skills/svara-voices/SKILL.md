@@ -1,6 +1,6 @@
 ---
 name: svara-voices
-description: Find, compare and preview Svara TTS voices (320 voices, 82 languages) and choose the right voice id for a task, filtered by language, gender, age, style (calm, confident, professional, storytelling...) and quality. Use when the user asks which voice to use, wants a Hindi, Tamil, Arabic, British, Indian-English or other accent, wants a male or female voice, wants to hear voice samples, or code needs a Svara voice id (sv_...). Works without an API key.
+description: Find, compare and preview Svara TTS voices (300+ voices, 82 languages) and choose the right voice id for a task, filtered by language, gender, age, style (calm, confident, professional, storytelling...) and quality. Use when the user asks which voice to use, wants a Hindi, Tamil, Arabic, British, Indian-English or other accent, wants a male or female voice, wants to hear voice samples, or code needs a Svara voice id (sv_...). Works without an API key.
 license: Apache-2.0
 compatibility: Needs network access to api.kenpathlabs.com. The script uses only the Python 3 standard library; no API key is required.
 metadata:
@@ -11,7 +11,7 @@ metadata:
 
 # Finding Svara voices
 
-Svara TTS Turbo has 320 voices. Each voice has a home accent, and every voice
+Svara TTS Turbo has 300+ voices. Each voice has a home accent, and every voice
 speaks all 82 languages: pick a voice for how it sounds, not for the language
 of the text. Voice ids look like `sv_enhdbrj5`. They are stable, so put them in
 code. Display names are not ids.
@@ -91,7 +91,7 @@ Each record carries:
 - `labels.preview_text`
 - `preview_url`
 
-`/v1/voices` has no server-side filters. Download the list once (282 KB) and
+`/v1/voices` has no server-side filters. Download the list once (about 300 KB) and
 filter it locally.
 
 ## Choosing well

@@ -1,7 +1,7 @@
 # svara-voice
 
 Python SDK for **Svara**, [Kenpath Labs'](https://kenpathlabs.com) text-to-speech
-API: 82 languages with automatic code-switching, 320 voices, streaming over HTTP
+API: 82 languages with automatic code-switching, 300+ voices, streaming over HTTP
 and WebSocket, and G.711 µ-law/A-law at 8 kHz for telephony.
 
 - Docs: https://docs.kenpathlabs.com · package reference: [api-reference.md](https://github.com/kenpath-labs/svara-python/blob/main/docs/api-reference.md) · [changelog](https://github.com/kenpath-labs/svara-python/blob/main/CHANGELOG.md)
@@ -29,6 +29,41 @@ audio = client.speech.create(
 )
 audio.save("hello.mp3")                          # it is bytes, with headers attached
 ```
+
+### Authentication and self-hosted servers
+
+The hosted API needs a key: pass `api_key=` or set `SVARA_API_KEY`. Without
+one, `Svara()` raises `MissingAPIKeyError` before any request is made.
+
+Against a self-hosted Svara server, point the client at it and leave the key
+out. No key header is sent, over HTTP or on the WebSocket handshake, and the
+server decides whether it wants one:
+
+```python
+client = Svara(base_url="http://localhost:8080")          # or set SVARA_BASE_URL
+client = Svara(base_url="https://tts.internal", api_key="...")   # if your server checks keys
+```
+
+### Voice cloning
+
+Clone a voice from one reference clip and use the returned id like any other
+voice. A self-hosted server offers this to everyone; on the hosted API every
+account can clone, up to its plan's voice allowance:
+
+```python
+voice = client.voices.clone("Asha", "asha.wav", description="warm, conversational")
+client.speech.create(input="नमस्ते!", voice=voice.voice_id).save("asha.mp3")
+
+client.voices.update(voice.voice_id, name="Asha v2", labels={"accent": "tamil"})
+client.voices.delete(voice.voice_id)
+```
+
+`files` is a path or the audio bytes. The server clones from a single clip, so
+passing more than one raises `InvalidRequestError` rather than dropping the
+rest. If cloning is not enabled for the account, or the server has none, the
+call raises `VoiceCloningUnavailableError`. A voice limit, a taken name, a
+rejected clip or a rate limit is the ordinary error for its status, with the
+server's `code` and message. These three calls are never retried.
 
 Hear it instead (needs `ffplay`, which ships with FFmpeg):
 
@@ -172,7 +207,9 @@ svara say "Your call is important" -v sv_enhdbrj5 -f ulaw -r 8000 -o prompt.ulaw
 svara voices --language hi
 svara languages
 svara usage
+svara clone "Asha" asha.wav      # voice cloning, on servers that offer it
 svara doctor                     # connectivity + key check with timings
+svara --base-url http://localhost:8080 doctor    # self-hosted: no key needed
 ```
 
 ## Formats

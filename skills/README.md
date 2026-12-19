@@ -3,7 +3,7 @@
 [Agent Skills](https://agentskills.io) that teach coding agents (Claude Code,
 Codex, Cursor, Gemini CLI, GitHub Copilot, Windsurf, OpenCode and other
 SKILL.md-compatible tools) to build with **Svara TTS Turbo**, Kenpath Labs'
-text-to-speech API: 320 voices, 82 languages, realtime streaming and telephony
+text-to-speech API: 300+ voices, 82 languages, realtime streaming and telephony
 formats.
 
 | Skill | An agent loads it when the user wants to… |

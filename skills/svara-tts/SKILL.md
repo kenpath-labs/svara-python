@@ -1,6 +1,6 @@
 ---
 name: svara-tts
-description: Generate speech from text with Svara TTS Turbo (Kenpath Labs), a multilingual text-to-speech API with 320 voices and 82 languages, including 28 Indian languages, Hinglish and other mixed-script text. Use when the user wants text to speech, TTS, a voiceover, an audio file from text, spoken output for an app, streaming audio, or speech in Hindi, Tamil, Bengali, Arabic, Swahili or any other language. Covers the Python SDK (svara-voice), curl/REST, JavaScript via the OpenAI SDK, output formats and errors.
+description: Generate speech from text with Svara TTS Turbo (Kenpath Labs), a multilingual text-to-speech API with 300+ voices and 82 languages, including 28 Indian languages, Hinglish and other mixed-script text. Use when the user wants text to speech, TTS, a voiceover, an audio file from text, spoken output for an app, streaming audio, or speech in Hindi, Tamil, Bengali, Arabic, Swahili or any other language. Covers the Python SDK (svara-voice), curl/REST, JavaScript via the OpenAI SDK, output formats and errors.
 license: Apache-2.0
 compatibility: Needs network access to api.kenpathlabs.com and an SVARA_API_KEY for synthesis. Python examples need Python 3.9+ and `pip install svara-voice`.
 metadata:
@@ -12,7 +12,7 @@ metadata:
 # Svara TTS Turbo
 
 Svara is Kenpath Labs' text-to-speech API. One model, `svara-tts-turbo`, serves
-320 voices across 82 languages. It reads the script of the input and switches
+300+ voices across 82 languages. It reads the script of the input and switches
 language mid-sentence on its own, so `"नमस्ते! Your order has shipped."` needs no
 markup. First audio arrives in about 80 ms.
 

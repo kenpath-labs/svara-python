@@ -789,7 +789,7 @@ def test_retrieve_only_falls_back_on_404():
 
     with pytest.raises(AuthenticationError):
         _client(handler, max_retries=0).voices.retrieve("sv_a")
-    assert hits["list"] == 0, "a 401 must not trigger the 282 KB catalogue scan"
+    assert hits["list"] == 0, "a 401 must not trigger the ~300 KB catalogue scan"
 
 
 def test_stream_headers_do_not_leak_across_a_retry(monkeypatch):

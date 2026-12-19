@@ -106,6 +106,22 @@ class NotFoundError(APIStatusError):
     """404 — voice/resource does not exist."""
 
 
+class VoiceCloningUnavailableError(APIStatusError):
+    """Voice cloning is not there to be used on this account or server.
+
+    Raised by ``voices.clone()``, ``voices.update()`` and ``voices.delete()``
+    when the server says cloning is off (``voice_cloning_not_enabled`` on the
+    hosted API, where it can be turned off for an account; ``feature_unavailable`` on a
+    self-hosted server), or when it has no cloning routes at all and answers
+    with a bare 404/405. ``status_code``, ``code`` and ``body`` carry what the
+    server actually said.
+
+    Not raised for a request the server understood and refused: a voice limit
+    (403 ``voice_limit_reached``), a taken name (409), a rejected clip (422)
+    or a clone rate limit (429) are the ordinary errors for those statuses.
+    """
+
+
 class BadRequestError(APIStatusError):
     """400/422 — invalid parameters (e.g. an unsupported response_format)."""
 
