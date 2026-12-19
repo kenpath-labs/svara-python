@@ -42,6 +42,25 @@ or pass it explicitly: `Svara(api_key="sk_live_...")`. The SDK also honours
 `SVARA_BASE_URL` (default `https://api.kenpathlabs.com`) for regional
 gateways and self-hosted deployments.
 
+### Self-hosted servers: no key needed
+
+The key is only mandatory for the hosted API. With `base_url=` or
+`SVARA_BASE_URL` pointing anywhere else, the client constructs without one and
+sends no key header at all; the server decides whether to accept the call.
+
+```bash
+export SVARA_BASE_URL="http://localhost:8080"
+svara doctor
+```
+
+```python
+client = Svara(base_url="http://localhost:8080")
+```
+
+If your own server does check keys, pass `api_key=` as usual and it is sent as
+`xi-api-key`. With no key and the hosted base URL, the constructor still
+raises `MissingAPIKeyError` straight away, before any request.
+
 ## Checking the install
 
 ```bash

@@ -29,6 +29,38 @@ audio = client.speech.create(
 audio.save("hello.mp3")                          # it is bytes, with headers attached
 ```
 
+### Authentication and self-hosted servers
+
+The hosted API needs a key: pass `api_key=` or set `SVARA_API_KEY`. Without
+one, `Svara()` raises `MissingAPIKeyError` before any request is made.
+
+Against a self-hosted Svara server, point the client at it and leave the key
+out. No key header is sent, over HTTP or on the WebSocket handshake, and the
+server decides whether it wants one:
+
+```python
+client = Svara(base_url="http://localhost:8080")          # or set SVARA_BASE_URL
+client = Svara(base_url="https://tts.internal", api_key="...")   # if your server checks keys
+```
+
+### Voice cloning
+
+On a server that offers it (a self-hosted one; the hosted API does not accept
+cloning by API key today), clone a voice from one reference clip and use the
+returned id like any other voice:
+
+```python
+voice = client.voices.clone("Asha", "asha.wav", description="warm, conversational")
+client.speech.create(input="नमस्ते!", voice=voice.voice_id).save("asha.mp3")
+
+client.voices.update(voice.voice_id, name="Asha v2", labels={"accent": "tamil"})
+client.voices.delete(voice.voice_id)
+```
+
+`files` is a path or the audio bytes. The server clones from a single clip, so
+passing more than one raises `InvalidRequestError` rather than dropping the
+rest. A server without cloning raises `VoiceCloningUnavailableError`.
+
 Hear it instead (needs `ffplay`, which ships with FFmpeg):
 
 ```python
@@ -171,7 +203,9 @@ svara say "Your call is important" -v sv_enhdbrj5 -f ulaw -r 8000 -o prompt.ulaw
 svara voices --language hi
 svara languages
 svara usage
+svara clone "Asha" asha.wav      # voice cloning, on servers that offer it
 svara doctor                     # connectivity + key check with timings
+svara --base-url http://localhost:8080 doctor    # self-hosted: no key needed
 ```
 
 ## Formats

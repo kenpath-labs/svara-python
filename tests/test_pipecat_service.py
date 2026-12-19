@@ -107,3 +107,30 @@ def test_pipecat_language_enum_maps_to_a_tag():
 
     svc = _svc(lambda r: httpx.Response(200), sample_rate=24000)
     assert svc.language_to_service_language(Language.HI) == Language.HI.value
+
+
+def test_keyless_against_a_custom_base_url(monkeypatch):
+    """A self-hosted server needs no key; the service must not insist on one."""
+    monkeypatch.delenv("SVARA_API_KEY", raising=False)
+    monkeypatch.delenv("SVARA_BASE_URL", raising=False)
+    svc = SvaraTTSService(base_url="http://127.0.0.1:8080")
+    assert svc._client.api_key is None
+    assert "xi-api-key" not in svc._client._request_headers()
+
+
+def test_keyless_run_tts_sends_no_key_header(monkeypatch):
+    monkeypatch.delenv("SVARA_API_KEY", raising=False)
+    seen = {}
+
+    def handler(req):
+        seen.update(req.headers)
+        return httpx.Response(200, content=b"\x00" * 960, headers={"content-type": "audio/pcm"})
+
+    async def go():
+        client = AsyncSvara(base_url="http://127.0.0.1:8080",
+                            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        svc = SvaraTTSService(client=client, voice="sv_x", sample_rate=24000)
+        return [f async for f in svc.run_tts("hello", "ctx-1")]
+
+    assert asyncio.run(go())
+    assert seen and "xi-api-key" not in seen

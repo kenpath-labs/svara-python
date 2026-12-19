@@ -6,6 +6,8 @@ Thin, well-typed wrapper over the public speech API
 * ``POST /v1/audio/speech``                — synth to bytes, or stream chunks
 * ``wss …/v1/audio/speech/stream-input``   — eager input-streaming
 * ``GET  /v1/voices``, ``/v1/voices/{id}``, ``/v1/voices/{id}/preview``
+* ``POST /v1/voices/add``, ``POST /v1/voices/{id}/edit``, ``DELETE /v1/voices/{id}``
+  — voice cloning, on servers that offer it
 * ``GET  /v1/languages``, ``GET /v1/usage``, ``GET /v1/models``
 * ``GET/POST /v1/pronunciation-dictionaries``
 """
@@ -49,6 +51,8 @@ from .exceptions import (
     RateLimitError,
     StreamInterruptedError,
     SvaraError,
+    VoiceCloningUnavailableError,
+    parse_error_body,
     raise_for_status,
 )
 from .types import (
@@ -74,6 +78,7 @@ from .types import (
 )
 
 DEFAULT_BASE_URL = "https://api.kenpathlabs.com"
+_HOSTED_DOMAIN = "kenpathlabs.com"
 #: The one model the API serves (``GET /v1/models``). The field is optional and
 #: the server ignores it; it is sent so request logs name the real model.
 DEFAULT_MODEL = "svara-tts-turbo"
@@ -245,19 +250,39 @@ def _sampling(
     }
 
 
-def _resolve_key(api_key: Optional[str]) -> str:
+def _is_hosted(base_url: str) -> bool:
+    """Whether ``base_url`` is the hosted Svara API (any ``kenpathlabs.com``
+    host, so a regional gateway counts) rather than a self-hosted server."""
+    host = (urllib.parse.urlparse(base_url).hostname or "").lower()
+    return host == _HOSTED_DOMAIN or host.endswith("." + _HOSTED_DOMAIN)
+
+
+def _resolve_key(api_key: Optional[str], base_url: str = DEFAULT_BASE_URL) -> Optional[str]:
+    """The key to send, or ``None`` for a self-hosted server that needs none.
+
+    The hosted API rejects every unauthenticated synthesis, so a missing key
+    there is a mistake worth naming before any request goes out. Anywhere else
+    the SDK does not guess: no key means no key header, and the server decides.
+    """
     key = api_key or os.environ.get("SVARA_API_KEY")
     if not key:
-        raise MissingAPIKeyError(
-            "No API key. Pass api_key=... or set the SVARA_API_KEY environment variable."
-        )
+        if _is_hosted(base_url):
+            raise MissingAPIKeyError(
+                "No API key. Pass api_key=... or set the SVARA_API_KEY environment variable. "
+                "(A self-hosted server needs no key: pass base_url=... or set SVARA_BASE_URL.)"
+            )
+        return None
     return key
 
 
-def _headers(api_key: str) -> Dict[str, str]:
+def _headers(api_key: Optional[str]) -> Dict[str, str]:
     # The API accepts either `xi-api-key` (ElevenLabs-style) or `Authorization:
-    # Bearer`. We use xi-api-key; both are equivalent.
-    return {"xi-api-key": api_key, "User-Agent": _USER_AGENT}
+    # Bearer`. We use xi-api-key; both are equivalent. With no key (a
+    # self-hosted server without auth) no key header is sent at all.
+    h = {"User-Agent": _USER_AGENT}
+    if api_key:
+        h["xi-api-key"] = api_key
+    return h
 
 
 def _request_id() -> str:
@@ -1079,6 +1104,99 @@ def _run_stream_sync(
             )
 
 
+#: One reference clip for :meth:`voices.clone`: a path, or the audio bytes.
+VoiceFile = Union[str, "os.PathLike[str]", bytes, bytearray, memoryview]
+
+
+def _clone_request(
+    name: str, files: Any, description: Optional[str], labels: Optional[Dict[str, Any]],
+) -> tuple:
+    """``(data, files)`` for the multipart ``POST /v1/voices/add``.
+
+    The server encodes the first uploaded clip and ignores any others, so more
+    than one is refused here rather than dropped there without a word.
+    """
+    if not isinstance(name, str) or not name.strip():
+        raise InvalidRequestError("name must be a non-empty string.")
+    items = list(files) if isinstance(files, (list, tuple)) else [files]
+    if not items:
+        raise InvalidRequestError("files must contain one reference clip (a path or bytes).")
+    if len(items) > 1:
+        raise InvalidRequestError(
+            f"files has {len(items)} clips, but the server clones from one reference clip and "
+            f"ignores the rest. Pass a single file; join the clips first if you need them all.")
+    f = items[0]
+    if isinstance(f, (bytes, bytearray, memoryview)):
+        filename, content = "reference", bytes(f)
+    elif isinstance(f, (str, os.PathLike)):
+        path = os.fspath(f)
+        try:
+            with open(path, "rb") as fh:
+                content = fh.read()
+        except OSError as e:
+            raise InvalidRequestError(f"cannot read reference clip {path!r}: {e}") from e
+        filename = os.path.basename(path) or "reference"
+    else:
+        raise InvalidRequestError(
+            f"files must be a path, bytes, or a list holding one of them, not {type(f).__name__}.")
+    if not content:
+        raise InvalidRequestError("the reference clip is empty.")
+    data = _voice_fields(name=name, description=description, labels=labels)
+    return data, {"files": (filename, content, "application/octet-stream")}
+
+
+def _voice_fields(
+    *, name: Optional[str], description: Optional[str], labels: Optional[Dict[str, Any]],
+) -> Dict[str, str]:
+    """Form fields for the clone and edit routes. ``labels`` travels as a JSON
+    string, which is what the ElevenLabs-shaped endpoints expect."""
+    data: Dict[str, str] = {}
+    if name is not None:
+        data["name"] = name
+    if description is not None:
+        data["description"] = description
+    if labels is not None:
+        if not isinstance(labels, dict):
+            raise InvalidRequestError("labels must be a dict.")
+        data["labels"] = json.dumps(labels, ensure_ascii=False)
+    return data
+
+
+def _raise_voice_write_error(r: httpx.Response, sent_key: bool, *, creating: bool) -> NoReturn:
+    """Raise for a refused clone, edit or delete.
+
+    A server without cloning does not say so: the hosted API and a worker with
+    cloning switched off answer 401/403/404/405 like any unknown route. Those
+    become :class:`VoiceCloningUnavailableError`. What stays an ordinary error:
+    a 401 that is really about the key, and (on edit/delete) a 404 that names
+    the voice, which means the route exists and the voice does not.
+    """
+    status, body = r.status_code, r.text
+    rid = r.headers.get("x-request-id")
+    if status in (401, 403, 404, 405):
+        code, detail = parse_error_body(body)
+        key_problem = status == 401 and (not sent_key or code in ("invalid_api_key", "missing_api_key"))
+        voice_missing = (status == 404 and not creating and detail is not None
+                         and detail.strip().lower() != "not found")
+        if not key_problem and not voice_missing:
+            raise VoiceCloningUnavailableError(
+                f"Voice cloning is not available on this server ({r.request.url.scheme}://"
+                f"{r.request.url.host}{r.request.url.path} answered {status}"
+                + (f": {detail}" if detail else "") + "). The hosted Svara API does not offer "
+                "cloning by API key; a self-hosted Svara server does.",
+                status_code=status, body=body, request_id=rid, code=code)
+    raise_for_status(status, body, rid, r.headers)
+
+
+def _cloned_voice(resp: Any, name: str, description: Optional[str],
+                  labels: Optional[Dict[str, Any]]) -> Voice:
+    """The Voice for a fresh clone, from what was sent plus the id that came
+    back — the add route answers with the id alone."""
+    d = dict(resp) if isinstance(resp, dict) else {}
+    return Voice.from_dict({"name": name, "description": description, "labels": labels or {},
+                            "category": "cloned", **d})
+
+
 def _parse_voices(data: Any) -> List[Voice]:
     items = data.get("voices", data) if isinstance(data, dict) else data
     return [Voice.from_dict(v) for v in items]
@@ -1192,6 +1310,90 @@ class _SyncVoices:
             return SpeechResponse(r.content, dict(r.headers))
 
         return _retry_sync(_once, self._c._max_retries)
+
+    def clone(
+        self,
+        name: str,
+        files: Union[VoiceFile, List[VoiceFile]],
+        *,
+        description: Optional[str] = None,
+        labels: Optional[Dict[str, Any]] = None,
+    ) -> Voice:
+        """Clone a voice from one reference clip (``POST /v1/voices/add``).
+
+        ``files`` is a path or the audio bytes (or a list holding exactly one:
+        the server clones from a single clip, so more are refused). The
+        returned voice's ``voice_id`` works as ``voice=`` straight away.
+
+        Raises :class:`VoiceCloningUnavailableError` when the server does not
+        offer cloning — the hosted API today. Not retried: a clone that did
+        land would be created twice.
+        """
+        data, upload = _clone_request(name, files, description, labels)
+        try:
+            r = self._c._http.post(self._c._url("/v1/voices/add"), data=data, files=upload,
+                                   headers=self._c._request_headers())
+        except httpx.TimeoutException as e:
+            raise APITimeoutError(str(e)) from e
+        except httpx.HTTPError as e:
+            raise APIConnectionError(str(e)) from e
+        if r.status_code != 200:
+            _raise_voice_write_error(r, bool(self._c.api_key), creating=True)
+        self._c._voice_cache = None
+        created = _cloned_voice(r.json(), name, description, labels)
+        try:
+            # The server normalises the name; ask it for the record it stored.
+            return self.retrieve(created.voice_id)
+        except SvaraError:
+            return created
+
+    def update(
+        self,
+        voice_id: str,
+        *,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        labels: Optional[Dict[str, Any]] = None,
+    ) -> Voice:
+        """Edit a cloned voice's metadata (``POST /v1/voices/{voice_id}/edit``).
+
+        Only the fields passed change; ``labels`` replaces the whole dict. The
+        id is stable. Built-in voices cannot be edited (the server answers
+        400 or 404).
+        """
+        data = _voice_fields(name=name, description=description, labels=labels)
+        if not data:
+            raise InvalidRequestError("update() needs at least one of name, description, labels.")
+        if name is not None and not name.strip():
+            raise InvalidRequestError("name must be a non-empty string.")
+        try:
+            r = self._c._http.post(
+                self._c._url(f"/v1/voices/{urllib.parse.quote(voice_id, safe='')}/edit"),
+                data=data, headers=self._c._request_headers())
+        except httpx.TimeoutException as e:
+            raise APITimeoutError(str(e)) from e
+        except httpx.HTTPError as e:
+            raise APIConnectionError(str(e)) from e
+        if r.status_code != 200:
+            _raise_voice_write_error(r, bool(self._c.api_key), creating=False)
+        self._c._voice_cache = None
+        return self.retrieve(voice_id)
+
+    def delete(self, voice_id: str) -> None:
+        """Delete a cloned voice (``DELETE /v1/voices/{voice_id}``). Built-in
+        voices cannot be deleted (400, or 404 for a library voice); an unknown
+        id is a :class:`NotFoundError`."""
+        try:
+            r = self._c._http.delete(
+                self._c._url(f"/v1/voices/{urllib.parse.quote(voice_id, safe='')}"),
+                headers=self._c._request_headers())
+        except httpx.TimeoutException as e:
+            raise APITimeoutError(str(e)) from e
+        except httpx.HTTPError as e:
+            raise APIConnectionError(str(e)) from e
+        if r.status_code not in (200, 204):
+            _raise_voice_write_error(r, bool(self._c.api_key), creating=False)
+        self._c._voice_cache = None
 
 
 def _parse_models(data: Any) -> List[Model]:
@@ -1343,7 +1545,8 @@ class _SyncPronunciationDictionaries:
 class _ClientBase:
     """State and helpers common to both clients."""
 
-    api_key: str
+    #: ``None`` when no key was given and the server is self-hosted.
+    api_key: Optional[str]
     base_url: str
     _max_retries: int
     _voice_cache: Optional[List[Voice]]
@@ -1360,8 +1563,9 @@ class _ClientBase:
         self, api_key: Optional[str], base_url: Optional[str], max_retries: int,
         timeout: Union[float, httpx.Timeout, None],
     ) -> httpx.Timeout:
-        self.api_key = _resolve_key(api_key)
-        self.base_url = (base_url or os.environ.get("SVARA_BASE_URL", DEFAULT_BASE_URL)).rstrip("/")
+        self.base_url = (base_url or os.environ.get("SVARA_BASE_URL")
+                         or DEFAULT_BASE_URL).rstrip("/")
+        self.api_key = _resolve_key(api_key, self.base_url)
         if max_retries < 0:
             raise ValueError("max_retries must be >= 0")
         self._max_retries = max_retries
@@ -2235,6 +2439,90 @@ class _AsyncVoices:
             return SpeechResponse(r.content, dict(r.headers))
 
         return await _retry_async(_once, self._c._max_retries)
+
+    async def clone(
+        self,
+        name: str,
+        files: Union[VoiceFile, List[VoiceFile]],
+        *,
+        description: Optional[str] = None,
+        labels: Optional[Dict[str, Any]] = None,
+    ) -> Voice:
+        """Clone a voice from one reference clip (``POST /v1/voices/add``).
+
+        ``files`` is a path or the audio bytes (or a list holding exactly one:
+        the server clones from a single clip, so more are refused). The
+        returned voice's ``voice_id`` works as ``voice=`` straight away.
+
+        Raises :class:`VoiceCloningUnavailableError` when the server does not
+        offer cloning — the hosted API today. Not retried: a clone that did
+        land would be created twice.
+        """
+        data, upload = _clone_request(name, files, description, labels)
+        try:
+            r = await self._c._http.post(self._c._url("/v1/voices/add"), data=data, files=upload,
+                                   headers=self._c._request_headers())
+        except httpx.TimeoutException as e:
+            raise APITimeoutError(str(e)) from e
+        except httpx.HTTPError as e:
+            raise APIConnectionError(str(e)) from e
+        if r.status_code != 200:
+            _raise_voice_write_error(r, bool(self._c.api_key), creating=True)
+        self._c._voice_cache = None
+        created = _cloned_voice(r.json(), name, description, labels)
+        try:
+            # The server normalises the name; ask it for the record it stored.
+            return await self.retrieve(created.voice_id)
+        except SvaraError:
+            return created
+
+    async def update(
+        self,
+        voice_id: str,
+        *,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        labels: Optional[Dict[str, Any]] = None,
+    ) -> Voice:
+        """Edit a cloned voice's metadata (``POST /v1/voices/{voice_id}/edit``).
+
+        Only the fields passed change; ``labels`` replaces the whole dict. The
+        id is stable. Built-in voices cannot be edited (the server answers
+        400 or 404).
+        """
+        data = _voice_fields(name=name, description=description, labels=labels)
+        if not data:
+            raise InvalidRequestError("update() needs at least one of name, description, labels.")
+        if name is not None and not name.strip():
+            raise InvalidRequestError("name must be a non-empty string.")
+        try:
+            r = await self._c._http.post(
+                self._c._url(f"/v1/voices/{urllib.parse.quote(voice_id, safe='')}/edit"),
+                data=data, headers=self._c._request_headers())
+        except httpx.TimeoutException as e:
+            raise APITimeoutError(str(e)) from e
+        except httpx.HTTPError as e:
+            raise APIConnectionError(str(e)) from e
+        if r.status_code != 200:
+            _raise_voice_write_error(r, bool(self._c.api_key), creating=False)
+        self._c._voice_cache = None
+        return await self.retrieve(voice_id)
+
+    async def delete(self, voice_id: str) -> None:
+        """Delete a cloned voice (``DELETE /v1/voices/{voice_id}``). Built-in
+        voices cannot be deleted (400, or 404 for a library voice); an unknown
+        id is a :class:`NotFoundError`."""
+        try:
+            r = await self._c._http.delete(
+                self._c._url(f"/v1/voices/{urllib.parse.quote(voice_id, safe='')}"),
+                headers=self._c._request_headers())
+        except httpx.TimeoutException as e:
+            raise APITimeoutError(str(e)) from e
+        except httpx.HTTPError as e:
+            raise APIConnectionError(str(e)) from e
+        if r.status_code not in (200, 204):
+            _raise_voice_write_error(r, bool(self._c.api_key), creating=False)
+        self._c._voice_cache = None
 
 
 class _AsyncModels:

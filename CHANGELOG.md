@@ -5,6 +5,42 @@ All notable changes to `svara-voice`. The format follows
 [SemVer](https://semver.org/) — until 1.0, minor versions may change behaviour
 and this file says exactly where.
 
+## [Unreleased]
+
+### Added
+- **Voice cloning: `voices.clone()`, `voices.update()`, `voices.delete()`** on
+  both clients, for servers that offer it (a self-hosted Svara server; the
+  hosted API has no key-authenticated cloning endpoint today).
+  `clone(name, files, description=None, labels=None)` posts the
+  ElevenLabs-shaped multipart `POST /v1/voices/add` and returns the new
+  `Voice`; `update` is `POST /v1/voices/{id}/edit`, `delete` is
+  `DELETE /v1/voices/{id}`. `files` is a path, bytes, or a list holding one of
+  them. The server clones from a single clip, so more than one raises
+  `InvalidRequestError` instead of the rest being dropped. All three drop the
+  cached voice list. None is retried. A cloned voice works with
+  `speech.create` / `speech.stream`; the current self-hosted server does not
+  yet resolve one on the native WebSocket (`stream_input`, `prepare`).
+- **`VoiceCloningUnavailableError`** (an `APIStatusError`): raised when the
+  server refuses a cloning route with 401/403/404/405, which is how the hosted
+  API and a server with cloning switched off answer. A 401 about the key
+  itself is still `AuthenticationError`, and a 404 that names the voice on
+  `update`/`delete` is still `NotFoundError`.
+- **CLI: `svara clone NAME FILE`** (`--description`, `--labels JSON`, `--json`).
+
+### Changed
+- **The API key is optional against a self-hosted server.** With `base_url=`
+  or `SVARA_BASE_URL` pointing anywhere other than the hosted API,
+  `Svara()` / `AsyncSvara()` construct without a key, `client.api_key` is
+  `None`, and no `xi-api-key` header is sent on HTTP requests or the WebSocket
+  handshake; the server decides. With the hosted base URL (any
+  `kenpathlabs.com` host) a missing key still raises `MissingAPIKeyError`
+  before any request, as before. `svara.livekit.TTS` and
+  `svara.pipecat.SvaraTTSService` inherit this.
+- **`svara doctor` works without a key against a self-hosted server.** The key
+  row reports "not set, not needed" instead of failing, and a server with no
+  `/v1/usage` shows `skip` rather than a warning. Against the hosted API
+  nothing changes.
+
 ## [0.2.1] — 2026-09-29
 
 ### Fixed

@@ -24,6 +24,42 @@ client.voices.preview("sv_enhdbrj5")      # a sample clip, audio/mpeg bytes
 Voice ids look like `sv_enhdbrj5` and are stable across renames; use them in
 code rather than display names.
 
+## Cloning a voice
+
+On a server that offers cloning, one reference clip becomes a voice you can
+use in every speech call:
+
+```python
+voice = client.voices.clone(
+    "Asha",                       # display name
+    "asha.wav",                   # a path, or the audio as bytes
+    description="warm, conversational",
+    labels={"accent": "tamil"},
+)
+client.speech.create(input="नमस्ते!", voice=voice.voice_id)
+
+client.voices.update(voice.voice_id, name="Asha v2")    # name, description, labels
+client.voices.delete(voice.voice_id)
+```
+
+- **One clip.** The server clones from a single reference clip. `files` takes
+  a path, bytes, or a list with one item; more than one raises
+  `InvalidRequestError` instead of silently using only the first.
+- **Where it works.** A self-hosted Svara server. The hosted API does not
+  accept cloning by API key today, and answers these calls with
+  `VoiceCloningUnavailableError`. Catch it to fall back to a library voice.
+- **The catalogue cache.** `clone`, `update` and `delete` drop the cached
+  voice list, so `client.voices.list(use_cache=True)` reflects the change.
+- **HTTP only, for now.** A cloned voice works with `speech.create` and
+  `speech.stream`. The current self-hosted server does not resolve locally
+  cloned voices on the native WebSocket, so `stream_input`, `prepare` and the
+  LiveKit plugin's eager mode raise `NotFoundError` for one. Use the HTTP
+  calls, or `mode="http"` in the LiveKit plugin.
+- `update` changes only the fields you pass; `labels` replaces the whole dict.
+  Library voices cannot be edited or deleted.
+
+From the shell: `svara --base-url http://localhost:8080 clone "Asha" asha.wav`.
+
 ## Languages
 
 ```python

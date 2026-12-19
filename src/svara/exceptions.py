@@ -106,6 +106,18 @@ class NotFoundError(APIStatusError):
     """404 — voice/resource does not exist."""
 
 
+class VoiceCloningUnavailableError(APIStatusError):
+    """This server does not offer voice cloning.
+
+    Raised by ``voices.clone()``, ``voices.update()`` and ``voices.delete()``
+    when the server refuses the route itself (401/403/404/405) rather than the
+    request. The hosted API has no key-authenticated cloning endpoint today,
+    and a self-hosted server can run with cloning switched off; both answer
+    like any unknown route, which on its own reads as a bad key or a missing
+    voice. ``status_code`` and ``body`` carry what the server actually said.
+    """
+
+
 class BadRequestError(APIStatusError):
     """400/422 — invalid parameters (e.g. an unsupported response_format)."""
 

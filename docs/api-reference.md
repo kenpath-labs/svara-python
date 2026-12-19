@@ -9,6 +9,12 @@
 Synchronous client. `api_key` falls back to `$SVARA_API_KEY`; `base_url` to
 `$SVARA_BASE_URL`, then `https://api.kenpathlabs.com`.
 
+The key is required for the hosted API (any `kenpathlabs.com` host): without
+one the constructor raises `MissingAPIKeyError` before any request. With any
+other `base_url` (a self-hosted server) the key is optional. `client.api_key`
+is then `None`, no key header is sent on HTTP requests or the WebSocket
+handshake, and the server decides whether to accept the call.
+
 - `timeout` — a float (applied to every phase, connect included, as in httpx)
   or an `httpx.Timeout`; pass `httpx.Timeout(60, connect=5)` to keep a short
   connect. Default `Timeout(120.0, connect=5.0)`: a non-streaming
@@ -150,10 +156,26 @@ Raises `ValueError` for a rate the server cannot render.
 
 ## `client.voices`
 
-- `list(*, language=None, gender=None, curated=None, use_cache=False) -> list[Voice]` — the catalogue (320 voices, 282 KB), filtered client-side. The endpoint itself is public, but the client still needs a key to construct. `use_cache=True` reuses the last download.
+- `list(*, language=None, gender=None, curated=None, use_cache=False) -> list[Voice]` — the catalogue (320 voices, 282 KB), filtered client-side. `use_cache=True` reuses the last download.
 - `search(query, *, language=None, gender=None, use_cache=True) -> list[Voice]` — every word of `query` must appear in the voice's id, name, accent, language, description or labels. Client-side over the cached catalogue, so repeated searches cost no request.
 - `retrieve(voice_id) -> Voice` — falls back to the catalogue on a 404.
 - `preview(voice_id) -> SpeechResponse` — a sample clip, `audio/mpeg`.
+- `clone(name, files, *, description=None, labels=None) -> Voice` — `POST /v1/voices/add` (multipart, ElevenLabs-shaped). `files` is a path, `bytes`, or a list holding exactly one of them: the server clones from a single reference clip, so more than one raises `InvalidRequestError` before anything is sent. `labels` is a dict. Returns the stored voice (`category == "cloned"`); its `voice_id` works as `voice=` immediately. Not retried.
+- `update(voice_id, *, name=None, description=None, labels=None) -> Voice` — `POST /v1/voices/{voice_id}/edit`. Only the fields passed change; `labels` replaces the whole dict. Built-in voices cannot be edited (the server answers 400 or 404).
+- `delete(voice_id) -> None` — `DELETE /v1/voices/{voice_id}`. Built-in voices cannot be deleted (400, or 404 for a library voice); an unknown id is `NotFoundError`.
+
+`clone`, `update` and `delete` drop the cached catalogue, so the next
+`list(use_cache=True)` asks the server. They work on a server that offers
+cloning, which today means a self-hosted one: the hosted API has no
+key-authenticated cloning endpoint. A server that refuses the route
+(401/403/404/405) raises `VoiceCloningUnavailableError` rather than a bare
+status error. A 401 that is about the key itself stays `AuthenticationError`,
+and on `update`/`delete` a 404 that names the voice stays `NotFoundError`.
+
+A cloned voice works with `speech.create` and `speech.stream`. The current
+self-hosted server does not resolve locally cloned voices on the native
+WebSocket, so `stream_input`, `prepare` and the LiveKit plugin's eager mode
+answer `NotFoundError` for one; use the HTTP calls (LiveKit `mode="http"`).
 
 `Voice`: `voice_id, name, gender, accent_family, description, model_id,
 category, curated, is_default, preview_url, quality_warning: list[str],
@@ -204,7 +226,7 @@ From `x-ratelimit-remaining-*` on every successful response: `requests`,
 
 ```
 SvaraError                      .message .status_code .code .body .request_id .retry_after
-├── MissingAPIKeyError          (also ValueError)
+├── MissingAPIKeyError          (also ValueError) no key, and the base URL is the hosted API
 ├── InvalidRequestError         (also ValueError) rejected before sending
 ├── APIConnectionError          DNS / TCP / TLS / dropped connection
 │   ├── APITimeoutError
@@ -213,6 +235,7 @@ SvaraError                      .message .status_code .code .body .request_id .r
     ├── AuthenticationError     401  invalid_api_key / missing_api_key
     ├── PermissionError_        403
     ├── NotFoundError           404  unknown voice
+    ├── VoiceCloningUnavailableError  401/403/404/405 from voices.clone/update/delete: no cloning on this server
     ├── BadRequestError         400
     │   └── UnprocessableEntityError  422  (.code == "validation_error", message names the field)
     ├── ConflictError           409  a dictionary with that name exists
@@ -264,8 +287,13 @@ svara say TEXT --voice ID [--format mp3] [--sample-rate 8000] [--speed 1.1] [--l
 svara voices [--language hi] [--gender female] [--json]
 svara languages [--json]
 svara usage [--json]
+svara clone NAME FILE [--description TEXT] [--labels JSON] [--json]
 svara doctor [--voice ID]        # DNS, TLS, key, HTTP and WebSocket synthesis, with timings
 ```
+
+With `--base-url` (or `$SVARA_BASE_URL`) pointing at a self-hosted server, no
+key is needed. `svara doctor` then reports the key as not needed, and a
+server without `/v1/usage` shows `skip` on that row instead of a warning.
 
 ## HTTP endpoints (under the hood)
 
@@ -273,8 +301,10 @@ svara doctor [--voice ID]        # DNS, TLS, key, HTTP and WebSocket synthesis, 
 - `WS /v1/audio/speech/stream-input` — eager input-streaming
 - `POST /v1/text-to-speech/{voice}/with-timestamps` and `…/stream/with-timestamps` — timestamps
 - `GET /v1/voices`, `/v1/voices/{id}`, `/v1/voices/{id}/preview`
+- `POST /v1/voices/add`, `POST /v1/voices/{id}/edit`, `DELETE /v1/voices/{id}` — voice cloning, on servers that offer it
 - `GET /v1/languages`, `GET /v1/usage`, `GET /v1/models`
 - `GET /v1/pronunciation-dictionaries`, `…/{id}`, `POST …/add-from-rules`
 
 Auth header: `xi-api-key: <key>` (`Authorization: Bearer <key>` also works).
+Omitted entirely when the client has no key.
 Live OpenAPI document: `https://api.kenpathlabs.com/openapi.json`.

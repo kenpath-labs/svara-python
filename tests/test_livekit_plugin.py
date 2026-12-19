@@ -149,3 +149,21 @@ def test_http_mode_splits_cjk_sentences(text, sentences, rest):
     from svara.livekit.tts import _split_sentences
 
     assert _split_sentences(text) == (sentences, rest)
+
+
+def test_keyless_against_a_custom_base_url(monkeypatch):
+    """A self-hosted server needs no key; the plugin must not insist on one."""
+    monkeypatch.delenv("SVARA_API_KEY", raising=False)
+    monkeypatch.delenv("SVARA_BASE_URL", raising=False)
+    t = TTS(base_url="http://127.0.0.1:8080")
+    assert t._client.api_key is None
+    assert "xi-api-key" not in t._client._request_headers()
+
+
+def test_no_key_against_hosted_still_fails_at_construction(monkeypatch):
+    from svara import MissingAPIKeyError
+
+    monkeypatch.delenv("SVARA_API_KEY", raising=False)
+    monkeypatch.delenv("SVARA_BASE_URL", raising=False)
+    with pytest.raises(MissingAPIKeyError):
+        TTS()

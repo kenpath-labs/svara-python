@@ -21,11 +21,17 @@ base URL https://api.kenpathlabs.com
 
 The first failing row is the problem. It costs one ten-character synthesis.
 
+Against a self-hosted server (`svara --base-url http://localhost:8080 doctor`,
+or `SVARA_BASE_URL`) a key is optional: the `API key` row reads `ok … not set,
+not needed`, and a server with no `/v1/usage` shows `skip` on the auth row. If
+that server does want a key, the auth row fails and says so.
+
 ## Symptom → cause
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `MissingAPIKeyError` at construction | no key passed and `SVARA_API_KEY` unset | export the key, or `Svara(api_key=...)` |
+| `MissingAPIKeyError` at construction | no key passed and `SVARA_API_KEY` unset, with the hosted base URL | export the key, or `Svara(api_key=...)`; for a self-hosted server set `base_url=` / `SVARA_BASE_URL` instead |
+| `VoiceCloningUnavailableError` | `voices.clone/update/delete` on a server without cloning: the hosted API, or a self-hosted server with it switched off | use a self-hosted server with cloning on; `.status_code` and `.body` hold the server's answer |
 | `AuthenticationError` … `invalid_api_key` | key revoked, or a key from a different region/gateway | create a new key in the console; check `SVARA_BASE_URL` |
 | `NotFoundError` … `voice 'x' not found` | not a library voice id | use an `sv_…` id from `client.voices.list()`; display names are not ids |
 | `InvalidRequestError` | raised before sending: empty/over-long `input`, `speed` outside 0.7–1.5, unsupported `sample_rate`/format | the message names the argument |

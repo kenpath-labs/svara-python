@@ -6,7 +6,11 @@
     svara voices --json
     svara languages
     svara usage
+    svara clone "My voice" reference.wav      # self-hosted servers; prints the new voice id
     svara doctor          # connectivity + key check with timings, for support tickets
+
+Every command takes ``--base-url`` (or ``$SVARA_BASE_URL``) to talk to a
+self-hosted server, which needs no key.
 """
 
 from __future__ import annotations
@@ -111,12 +115,42 @@ def _cmd_usage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_clone(args: argparse.Namespace) -> int:
+    labels = None
+    if args.labels:
+        try:
+            labels = json.loads(args.labels)
+        except ValueError as e:
+            print(f"error: --labels is not valid JSON: {e}", file=sys.stderr)
+            return 2
+        if not isinstance(labels, dict):
+            print("error: --labels must be a JSON object", file=sys.stderr)
+            return 2
+    client = Svara(api_key=args.api_key, base_url=args.base_url)
+    try:
+        v = client.voices.clone(args.name, args.file, description=args.description, labels=labels)
+    except SvaraError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    finally:
+        client.close()
+    if args.json:
+        print(json.dumps(v.raw, ensure_ascii=False, indent=2))
+        return 0
+    print(f"cloned {v.name!r} -> {v.voice_id}")
+    print(f'try it: svara say "Hello" --voice {v.voice_id}', file=sys.stderr)
+    return 0
+
+
 def _cmd_doctor(args: argparse.Namespace) -> int:
     """Check DNS, TLS, the HTTP path, the key, and the WebSocket path, with timings.
 
     The output is what a support ticket needs: which hop fails, and how long
     each one took from this machine. Costs one short synthesis (about ten
     characters) against the quota.
+
+    Against a self-hosted server (any base URL that is not the hosted API) a
+    key is optional and ``/v1/usage`` may not exist; neither is a failure.
     """
     import asyncio
     import os
@@ -128,17 +162,18 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     import httpx
 
     from . import __version__ as ver
-    from ._client import DEFAULT_BASE_URL, AsyncSvara
-    from .exceptions import AuthenticationError, MissingAPIKeyError
+    from ._client import DEFAULT_BASE_URL, AsyncSvara, _is_hosted
+    from .exceptions import AuthenticationError, MissingAPIKeyError, NotFoundError
     base = (args.base_url or os.environ.get("SVARA_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
     host = urllib.parse.urlparse(base).hostname or base
+    hosted = _is_hosted(base)
     ok = True
 
     def row(label: str, status: str, detail: str = "") -> None:
         print(f"  {label:<22} {status:<6} {detail}")
 
     print(f"svara-voice {ver} · Python {platform.python_version()} · httpx {httpx.__version__}")
-    print(f"base URL {base}\n")
+    print(f"base URL {base}" + ("" if hosted else "  (self-hosted)") + "\n")
 
     t0 = time.perf_counter()
     try:
@@ -160,7 +195,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         ok &= r.status_code == 200
     except httpx.HTTPError as e:
         row("TLS + HTTP", "FAIL", f"{type(e).__name__}: {e}")
-        print("\nThe API host resolves but cannot be reached over HTTPS. A proxy or firewall "
+        print("\nThe API host resolves but cannot be reached over "
+              f"{urllib.parse.urlparse(base).scheme.upper() or 'HTTPS'}. A proxy or firewall "
               "between this machine and the API is the usual cause.")
         return 1
 
@@ -170,7 +206,10 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         row("API key", "FAIL", "not set: pass --api-key or export SVARA_API_KEY")
         return 1
     key = client.api_key
-    row("API key", "ok", f"{key[:8]}…{key[-4:]} ({len(key)} chars)")
+    if key:
+        row("API key", "ok", f"{key[:8]}…{key[-4:]} ({len(key)} chars)")
+    else:
+        row("API key", "ok", "not set, not needed: a self-hosted server decides whether it wants one")
 
     t0 = time.perf_counter()
     try:
@@ -179,8 +218,16 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             f"{(time.perf_counter() - t0) * 1000:.0f} ms")
     except AuthenticationError as e:
         row("Auth (/v1/usage)", "FAIL", e.message)
+        if not key:
+            print("\nThis server wants a key: pass --api-key or export SVARA_API_KEY.")
         client.close()
         return 1
+    except NotFoundError as e:
+        if hosted:
+            row("Auth (/v1/usage)", "WARN", f"{type(e).__name__}: {e.message}")
+        else:
+            row("Auth (/v1/usage)", "skip", "this server has no /v1/usage (no metering); "
+                "synthesis below is the real check")
     except SvaraError as e:
         row("Auth (/v1/usage)", "WARN", f"{type(e).__name__}: {e.message}")
 
@@ -262,6 +309,15 @@ def build_parser() -> argparse.ArgumentParser:
     usage = sub.add_parser("usage", help="show plan limits and remaining balance")
     usage.add_argument("--json", action="store_true", help="print raw JSON")
     usage.set_defaults(func=_cmd_usage)
+
+    clone = sub.add_parser(
+        "clone", help="clone a voice from a reference clip (self-hosted servers)")
+    clone.add_argument("name", metavar="NAME", help="display name for the new voice")
+    clone.add_argument("file", metavar="FILE", help="one reference audio clip")
+    clone.add_argument("--description", "-d", default=None)
+    clone.add_argument("--labels", default=None, help='JSON object, e.g. \'{"accent": "tamil"}\'')
+    clone.add_argument("--json", action="store_true", help="print the voice as JSON")
+    clone.set_defaults(func=_cmd_clone)
 
     doctor = sub.add_parser("doctor", help="check connectivity, key and both synthesis paths")
     doctor.add_argument("--voice", "-v", default="sv_enhdbrj5")

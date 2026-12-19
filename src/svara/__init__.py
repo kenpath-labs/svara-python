@@ -30,6 +30,7 @@ from .exceptions import (
     StreamInterruptedError,
     SvaraError,
     UnprocessableEntityError,
+    VoiceCloningUnavailableError,
 )
 from .types import (
     FLUSH,
@@ -91,5 +92,6 @@ __all__ = [
     "PermissionError_",
     "RateLimitError",
     "StreamInterruptedError",
+    "VoiceCloningUnavailableError",
     "__version__",
 ]
