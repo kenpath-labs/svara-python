@@ -92,6 +92,8 @@ def test_a_lookalike_host_is_not_treated_as_hosted():
     assert not core._is_hosted("https://kenpathlabs.com.example.org")
     assert not core._is_hosted("https://notkenpathlabs.com")
     assert not core._is_hosted(LOCAL)
+    assert core._is_hosted("api.kenpathlabs.com")            # scheme forgotten
+    assert not core._is_hosted("localhost:8080")
 
 
 def test_with_options_keeps_a_keyless_client_keyless():
@@ -404,6 +406,32 @@ def test_clone_update_and_delete_invalidate_the_cached_voice_list():
     assert len(w.of("GET", "/v1/voices")) == 4
 
 
+def test_a_clone_through_with_options_invalidates_the_parents_cache():
+    """A slow clone is the natural place for with_options(timeout=...); the
+    copy shares the parent's cache, so the parent must not keep a stale list."""
+    w = _Worker()
+    c = _client(w)
+    assert c.voices.list(use_cache=True) == []
+    patient = c.with_options(timeout=300)
+    vid = patient.voices.clone("v", AUDIO).voice_id
+    assert [v.voice_id for v in c.voices.list(use_cache=True)] == [vid]
+    assert [v.voice_id for v in patient.voices.list(use_cache=True)] == [vid]
+    c.voices.delete(vid)                       # and the other way round
+    assert patient.voices.list(use_cache=True) == []
+
+
+def test_async_with_options_copies_share_the_cache_too():
+    w = _Worker()
+
+    async def go():
+        c = _async_client(w)
+        assert await c.voices.list(use_cache=True) == []
+        vid = (await c.with_options(timeout=300).voices.clone("v", AUDIO)).voice_id
+        assert [v.voice_id for v in await c.voices.list(use_cache=True)] == [vid]
+
+    asyncio.run(go())
+
+
 def test_async_clone_update_delete_and_cache_invalidation():
     w = _Worker()
 
@@ -428,6 +456,8 @@ def test_async_clone_update_delete_and_cache_invalidation():
 
 # ── cloning: the server says no ──────────────────────────────────────────────
 
+# The 404 row is what the hosted API really answers on all three routes
+# (observed 2026-12-19: 404 {"detail":"Not Found"}, with a valid key).
 REFUSALS = [
     (401, {"detail": {"status": "unauthorized", "message": "console session required"}}),
     (403, {"detail": "Forbidden"}),

@@ -253,7 +253,9 @@ def _sampling(
 def _is_hosted(base_url: str) -> bool:
     """Whether ``base_url`` is the hosted Svara API (any ``kenpathlabs.com``
     host, so a regional gateway counts) rather than a self-hosted server."""
-    host = (urllib.parse.urlparse(base_url).hostname or "").lower()
+    # "api.kenpathlabs.com" with no scheme parses as a path; read it as a host.
+    url = base_url if "://" in base_url else "//" + base_url
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
     return host == _HOSTED_DOMAIN or host.endswith("." + _HOSTED_DOMAIN)
 
 
@@ -1549,12 +1551,23 @@ class _ClientBase:
     api_key: Optional[str]
     base_url: str
     _max_retries: int
-    _voice_cache: Optional[List[Voice]]
+    #: The cached voice list, in a box so that with_options() copies share it:
+    #: a clone made through ``client.with_options(timeout=...)`` must
+    #: invalidate what ``client.voices.list(use_cache=True)`` returns.
+    _cache_box: Dict[str, Optional[List[Voice]]]
     _connect_timeout: Optional[float]
     _default_headers: Optional[Dict[str, str]] = None
     #: Set by with_options(timeout=...): a clone shares the parent's transport,
     #: whose own timeout it cannot change, so the override rides on each call.
     _call_timeout: Union[float, httpx.Timeout, None] = None
+
+    @property
+    def _voice_cache(self) -> Optional[List[Voice]]:
+        return self._cache_box["voices"]
+
+    @_voice_cache.setter
+    def _voice_cache(self, voices: Optional[List[Voice]]) -> None:
+        self._cache_box["voices"] = voices
 
     def _tkw(self, timeout: Union[float, httpx.Timeout, None]) -> Dict[str, Any]:
         return _timeout_kw(self._call_timeout if timeout is None else timeout)
@@ -1569,7 +1582,7 @@ class _ClientBase:
         if max_retries < 0:
             raise ValueError("max_retries must be >= 0")
         self._max_retries = max_retries
-        self._voice_cache = None
+        self._cache_box = {"voices": None}
         # A float keeps httpx's meaning (one number for every phase), as it did
         # in 0.1.0; the 5 s connect split applies to the default only.
         t = DEFAULT_TIMEOUT if timeout is None else (
@@ -1662,7 +1675,7 @@ class Svara(_ClientBase):
             http_client=self._http,
             default_headers={**(self._default_headers or {}), **(default_headers or {})} or None,
         )
-        clone._voice_cache = self._voice_cache
+        clone._cache_box = self._cache_box
         if timeout is not None:
             clone._call_timeout = clone._timeout
         return clone
@@ -2687,7 +2700,7 @@ class AsyncSvara(_ClientBase):
             http_client=self._http, ssl_context=self._ssl_context,
             default_headers={**(self._default_headers or {}), **(default_headers or {})} or None,
         )
-        clone._voice_cache = self._voice_cache
+        clone._cache_box = self._cache_box
         if timeout is not None:
             clone._call_timeout = clone._timeout
         return clone

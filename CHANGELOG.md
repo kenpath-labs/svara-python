@@ -17,7 +17,8 @@ and this file says exactly where.
   `DELETE /v1/voices/{id}`. `files` is a path, bytes, or a list holding one of
   them. The server clones from a single clip, so more than one raises
   `InvalidRequestError` instead of the rest being dropped. All three drop the
-  cached voice list. None is retried. A cloned voice works with
+  cached voice list, which `with_options()` copies now share with the client
+  they came from. None is retried. A cloned voice works with
   `speech.create` / `speech.stream`; the current self-hosted server does not
   yet resolve one on the native WebSocket (`stream_input`, `prepare`).
 - **`VoiceCloningUnavailableError`** (an `APIStatusError`): raised when the
